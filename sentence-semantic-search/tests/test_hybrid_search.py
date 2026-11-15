@@ -49,7 +49,7 @@ def test_hybrid_query_keeps_vector_minimum_score_and_ivf_nprobes():
     assert vector_query["method_parameters"] == {"nprobes": 128}
 
 
-def test_msearch_sends_the_configured_search_pipeline():
+def test_msearch_puts_the_pipeline_in_each_search_body():
     client = MultiSearchClient()
     store = OpenSearchStore(config, client)
 
@@ -59,6 +59,7 @@ def test_msearch_sends_the_configured_search_pipeline():
         search_pipeline="sentence-hybrid-search-pipeline",
     )
 
-    assert client.request["params"] == {
-        "search_pipeline": "sentence-hybrid-search-pipeline"
-    }
+    assert client.request["body"][1]["search_pipeline"] == (
+        "sentence-hybrid-search-pipeline"
+    )
+    assert "params" not in client.request

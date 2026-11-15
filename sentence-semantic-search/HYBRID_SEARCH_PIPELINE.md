@@ -35,6 +35,20 @@ The vector result set is kept as the baseline so this POC cannot lose a match
 that the existing threshold search already finds. Hybrid search may add a
 strong word match whose Titan cosine percentage is below the vector threshold.
 
+The service batches source sentences with `_msearch`. For this API, the
+pipeline name is included in every individual search body:
+
+```json
+{}
+{
+  "search_pipeline": "sentence-hybrid-search-pipeline",
+  "query": {"hybrid": {"queries": []}}
+}
+```
+
+Do not send `search_pipeline` as an `_msearch` URL parameter. Some OpenSearch
+versions reject that form with `unrecognized parameter: [search_pipeline]`.
+
 ## How the scores work
 
 With `threshold=90`, the vector branch sends:

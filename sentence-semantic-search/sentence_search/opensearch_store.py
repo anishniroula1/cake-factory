@@ -394,16 +394,21 @@ class OpenSearchStore:
         analysis_group: str,
         search_pipeline: str | None = None,
     ) -> list:
-        """Send many catalog searches in one OpenSearch request."""
+        """Send many catalog searches in one OpenSearch request.
+
+        OpenSearch expects a pipeline for `_msearch` inside each search body.
+        The `_search?search_pipeline=name` URL form is not accepted by the
+        multi-search endpoint on every supported OpenSearch version.
+        """
 
         catalog_alias = self.config.catalog_alias_for(analysis_group)
         request = []
         for body in bodies:
-            request.extend(({"index": catalog_alias}, body))
-        parameters = None
-        if search_pipeline:
-            parameters = {"search_pipeline": search_pipeline}
-        response = self.client.msearch(body=request, params=parameters)
+            search_body = dict(body)
+            if search_pipeline:
+                search_body["search_pipeline"] = search_pipeline
+            request.extend(({"index": catalog_alias}, search_body))
+        response = self.client.msearch(body=request)
         return response["responses"]
 
     def hybrid_match_details(
