@@ -39,7 +39,7 @@ The service batches source sentences with `_msearch`. For this API, the
 pipeline name is included in every individual search body:
 
 ```json
-{}
+{"index": "sentence_semantic_catalog_asylee"}
 {
   "search_pipeline": "sentence-hybrid-search-pipeline",
   "query": {"hybrid": {"queries": []}}
@@ -171,6 +171,11 @@ GET /documents/{tspId}/sentences/document-matches
 The complete summary and CSV endpoints use the same shared matching service.
 Asylee requests search only the Asylee catalog, and Refugee requests search
 only the Refugee catalog.
+
+Both CSV exports include `hybrid_score`, `hybrid_rank`, and `match_source` in
+addition to the Titan `match_percentage`, distance, and OpenSearch cosine
+score. An empty hybrid score means the relationship came from the complete
+vector baseline but was outside the bounded hybrid candidate result.
 
 ## Suggested test
 

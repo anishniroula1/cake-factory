@@ -191,7 +191,9 @@ Each CSV row follows the same flat source-versus-target layout used by the SQL
 comparison report. It contains source and target application ID, TSP ID,
 global ID, local sentence ID, and sentence text. The remaining columns contain
 distance, match percentage, raw OpenSearch score, `exact` or `similar` match
-type, analysis group, and requested threshold.
+type, analysis group, and requested threshold. Hybrid exports also include
+`hybrid_score`, `hybrid_rank`, and `match_source` so the BM25/vector ranking is
+visible without replacing the Titan cosine percentage.
 
 Rows are ordered by `match_percentage` from highest to lowest. Ties use the
 lowest distance first, followed by source and target global ID. A temporary
