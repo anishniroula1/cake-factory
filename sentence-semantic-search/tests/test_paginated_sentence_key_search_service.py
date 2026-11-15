@@ -106,7 +106,7 @@ class FakeOpenSearchStore:
 
 def test_paginated_sentence_search_pages_catalog_and_returns_all_occurrences():
     opensearch = FakeOpenSearchStore()
-    shared_search = SentenceKeySearchService(opensearch)
+    shared_search = SentenceKeySearchService(opensearch, object())
     service = PaginatedSentenceKeySearchService(opensearch, shared_search)
 
     first = service.search("A1", SOURCE_KEY, "Asylee", 90, 2, None)

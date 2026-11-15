@@ -37,6 +37,28 @@ flag is explicitly saved as true, the sentence is excluded from every search.
 Matching also stays inside the requested `analysisGroup` and excludes
 occurrences owned by the source application.
 
+## Hybrid BM25 and vector matching
+
+The primary sentence-key, application, and TSP-document searches combine two
+signals from the selected sentence catalog:
+
+- BM25 measures how closely the sentence words match.
+- Titan vector similarity measures semantic meaning through the existing
+  Faiss IVF SQ16 vector field.
+
+The existing vector threshold is still sent as the k-NN `min_score`. Hybrid
+search can additionally recover a sentence with nearly identical wording when
+a changed name lowers its Titan cosine similarity. The response keeps
+`matchPercentage` and `hybridScore` separate because the normalized hybrid
+score is not a cosine percentage.
+
+The paginated sentence-key endpoint keeps its existing vector-only composite
+pagination. The non-paginated sentence-key endpoint and the complete
+application, document, summary, and CSV flows use the hybrid matching path.
+
+See [HYBRID_SEARCH_PIPELINE.md](HYBRID_SEARCH_PIPELINE.md) for the complete
+flow, score behavior, pipeline commands, and tuning guidance.
+
 ## Search by sentence key
 
 ```text
@@ -205,6 +227,9 @@ OPENSEARCH_IVF_NPROBES=128
 OPENSEARCH_OCCURRENCE_ALIAS=sentence_occurrences
 OPENSEARCH_ASYLEE_CATALOG_ALIAS=sentence_semantic_catalog_asylee
 OPENSEARCH_REFUGEE_CATALOG_ALIAS=sentence_semantic_catalog_refugee
+OPENSEARCH_HYBRID_SEARCH_PIPELINE=sentence-hybrid-search-pipeline
+OPENSEARCH_HYBRID_CANDIDATE_SIZE=1000
+OPENSEARCH_HYBRID_BM25_MINIMUM_SHOULD_MATCH=70%
 ```
 
 Every endpoint uses the catalog belonging to its `analysisGroup`. Asylee
@@ -215,6 +240,16 @@ Set `OPENSEARCH_IVF_NPROBES_ENABLED=true` only for a catalog that supports IVF
 `nprobes`. When it is false, the application does not send
 `method_parameters.nprobes` in any vector query. The numeric nprobes value is
 ignored while the flag is false.
+
+Create the configured search pipeline before calling a hybrid endpoint:
+
+```bash
+make pipeline-create
+```
+
+The default pipeline gives BM25 40 percent of the combined score and the Titan
+vector query 60 percent. Use `manage_hybrid_search_pipeline.py update` to test
+other weights without rebuilding an index.
 
 The OpenSearch client still requires its connection values:
 

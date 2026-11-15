@@ -5,11 +5,27 @@ class FakeSentenceSummaryService:
     def __init__(self, scores):
         self.scores = scores
 
-    def matching_key_scores(self, source_keys, analysis_group, threshold):
+    def matching_key_details(self, source_keys, analysis_group, threshold):
         assert source_keys == ["source-key"]
         assert analysis_group == "Asylee"
         assert threshold == 90
-        return self.scores
+        return {
+            source_key: {
+                target_key: {
+                    "matchPercentage": percentage,
+                    "cosineDistance": round(1 - (percentage / 100), 8),
+                    "openSearchScore": round((1 + percentage / 100) / 2, 8),
+                    "matchType": (
+                        "exact" if source_key == target_key else "similar"
+                    ),
+                    "hybridScore": None,
+                    "hybridRank": None,
+                    "matchSource": "vector",
+                }
+                for target_key, percentage in targets.items()
+            }
+            for source_key, targets in self.scores.items()
+        }
 
 
 class FakeDocumentMatchStore:

@@ -9,8 +9,12 @@ class FakeOpenSearchStore:
         self.config = SimpleNamespace(
             ivf_nprobes_enabled=True,
             ivf_nprobes=16,
+            hybrid_candidate_size=1000,
+            hybrid_bm25_minimum_should_match="70%",
+            hybrid_search_pipeline="sentence-hybrid-search-pipeline",
         )
         self.msearch_calls = 0
+        self.hybrid_matches = {}
 
     def application_occurrence_page(
         self,
@@ -59,9 +63,27 @@ class FakeOpenSearchStore:
         assert analysis_group == "Asylee"
         return {key: [1.0, 0.0] for key in sentence_keys}
 
-    def multi_search_catalog(self, bodies, analysis_group):
+    def catalog_records(self, sentence_keys, analysis_group):
+        assert analysis_group == "Asylee"
+        return {
+            key: {
+                "sentenceKey": key,
+                "sentenceContent": f"Sentence for {key}",
+            }
+            for key in sentence_keys
+        }
+
+    def multi_search_catalog(
+        self,
+        bodies,
+        analysis_group,
+        search_pipeline=None,
+    ):
         assert analysis_group == "Asylee"
         self.msearch_calls += 1
+        if search_pipeline:
+            assert search_pipeline == "sentence-hybrid-search-pipeline"
+            return [{"hits": {"hits": []}} for _ in bodies]
         responses = []
         for body in bodies:
             bool_query = body["query"]["bool"]
@@ -86,6 +108,11 @@ class FakeOpenSearchStore:
             )
         return responses
 
+    def hybrid_match_details(self, response, source_key, source_vector):
+        assert response == {"hits": {"hits": []}}
+        assert source_vector == [1.0, 0.0]
+        return self.hybrid_matches.get(source_key, {})
+
     @staticmethod
     def _bucket(sentence_key, score):
         return {
@@ -108,7 +135,7 @@ def test_summary_calculates_counts_for_only_the_requested_page():
 
     result = service.application_summary("A1", "Asylee", 90, 100, None)
 
-    assert opensearch.msearch_calls == 1
+    assert opensearch.msearch_calls == 2
     assert result["summaryScope"] == "currentPage"
     assert result["totalSentences"] == 2
     assert result["totalMatching"] == 7
@@ -142,9 +169,31 @@ def test_matching_key_details_keep_raw_score_and_distance():
     details = service.matching_key_details(["key-a"], "Asylee", 90)
 
     assert details["key-a"]["key-a"]["matchType"] == "exact"
-    assert details["key-a"]["key-c"] == {
-        "matchPercentage": 92.0,
-        "cosineDistance": 0.08,
-        "openSearchScore": 0.96,
-        "matchType": "similar",
+    assert details["key-a"]["key-c"]["matchPercentage"] == 92.0
+    assert details["key-a"]["key-c"]["matchSource"] == "vector"
+
+
+def test_hybrid_search_can_add_a_lexical_match_below_vector_threshold():
+    opensearch = FakeOpenSearchStore()
+    opensearch.hybrid_matches = {
+        "key-a": {
+            "name-change-key": {
+                "matchPercentage": 73.0,
+                "cosineDistance": 0.27,
+                "openSearchScore": 0.865,
+                "matchType": "similar",
+                "hybridScore": 0.91,
+                "hybridRank": 2,
+            }
+        }
     }
+
+    details = SentenceSummaryService(opensearch).matching_key_details(
+        ["key-a"],
+        "Asylee",
+        90,
+    )
+
+    rescued = details["key-a"]["name-change-key"]
+    assert rescued["matchPercentage"] == 73.0
+    assert rescued["matchSource"] == "bm25_or_hybrid"

@@ -7,6 +7,7 @@ from sentence_search.opensearch_store import (
     OpenSearchStore,
     catalog_eligibility_filters,
     catalog_vector_query,
+    hybrid_catalog_query,
 )
 from sentence_search.search_utils import (
     cosine_distance,
@@ -151,6 +152,7 @@ class SentenceSummaryService:
             "nextToken": new_token,
             "sentences": response_sentences,
             "neuralSearchUsed": False,
+            "hybridSearchUsed": True,
         }
 
     def _similar_keys_at_threshold(
@@ -212,14 +214,22 @@ class SentenceSummaryService:
 
         if not source_keys:
             return {}
+        catalog_records = self.opensearch.catalog_records(
+            source_keys,
+            analysis_group,
+        )
         vectors = self.opensearch.catalog_vectors(
             source_keys,
             analysis_group,
         )
-        missing_keys = [key for key in source_keys if key not in vectors]
+        missing_keys = [
+            key
+            for key in source_keys
+            if key not in vectors or key not in catalog_records
+        ]
         if missing_keys:
             raise RuntimeError(
-                f"Catalog vector does not exist for {missing_keys[0]}"
+                f"Catalog record or vector does not exist for {missing_keys[0]}"
             )
 
         qualified = {
@@ -229,6 +239,9 @@ class SentenceSummaryService:
                     "cosineDistance": 0.0,
                     "openSearchScore": 1.0,
                     "matchType": "exact",
+                    "hybridScore": None,
+                    "hybridRank": None,
+                    "matchSource": "exact",
                 }
             }
             for key in source_keys
@@ -274,6 +287,9 @@ class SentenceSummaryService:
                                 ),
                                 "openSearchScore": opensearch_score,
                                 "matchType": "similar",
+                                "hybridScore": None,
+                                "hybridRank": None,
+                                "matchSource": "vector",
                             }
 
                     next_after_key = result.get("after_key")
@@ -286,7 +302,81 @@ class SentenceSummaryService:
                         )
             pending = next_pending
 
+        self._merge_hybrid_matches(
+            qualified,
+            source_keys,
+            catalog_records,
+            vectors,
+            analysis_group,
+            threshold,
+        )
+
         return qualified
+
+    def _merge_hybrid_matches(
+        self,
+        qualified: dict,
+        source_keys: list,
+        catalog_records: dict,
+        vectors: dict,
+        analysis_group: str,
+        threshold: int,
+    ) -> None:
+        """Add BM25/vector hybrid candidates without removing vector matches.
+
+        The existing radial vector results remain the baseline. Hybrid search
+        can add a strong lexical match whose Titan cosine score is below the
+        requested vector threshold, such as the same sentence with a different
+        person name.
+        """
+
+        for offset in range(0, len(source_keys), MSEARCH_BATCH_SIZE):
+            batch = source_keys[offset : offset + MSEARCH_BATCH_SIZE]
+            bodies = [
+                hybrid_catalog_query(
+                    self.opensearch.config,
+                    catalog_records[source_key]["sentenceContent"],
+                    vectors[source_key],
+                    threshold,
+                )
+                for source_key in batch
+            ]
+            responses = self.opensearch.multi_search_catalog(
+                bodies,
+                analysis_group,
+                search_pipeline=(
+                    self.opensearch.config.hybrid_search_pipeline
+                ),
+            )
+            if len(responses) != len(batch):
+                raise RuntimeError(
+                    "OpenSearch returned an invalid hybrid msearch response"
+                )
+            for source_key, response in zip(batch, responses, strict=True):
+                hybrid_matches = self.opensearch.hybrid_match_details(
+                    response,
+                    source_key,
+                    vectors[source_key],
+                )
+                for target_key, hybrid_details in hybrid_matches.items():
+                    existing = qualified[source_key].get(target_key)
+                    if existing is None:
+                        qualified[source_key][target_key] = {
+                            **hybrid_details,
+                            "matchSource": "bm25_or_hybrid",
+                        }
+                        continue
+                    existing.update(
+                        {
+                            "hybridScore": hybrid_details["hybridScore"],
+                            "hybridRank": hybrid_details["hybridRank"],
+                            "matchSource": (
+                                "exact"
+                                if target_key == source_key
+                                else "vector_and_hybrid"
+                            ),
+                        }
+                    )
 
     def _catalog_search_body(
         self,

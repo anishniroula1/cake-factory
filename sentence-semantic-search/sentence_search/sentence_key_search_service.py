@@ -1,6 +1,7 @@
 import re
 
 from sentence_search.opensearch_store import OpenSearchStore
+from sentence_search.sentence_summary_service import SentenceSummaryService
 
 SENTENCE_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
@@ -16,10 +17,15 @@ def occurrence_match_sort_key(match: dict) -> tuple:
 
 
 class SentenceKeySearchService:
-    def __init__(self, opensearch: OpenSearchStore):
+    def __init__(
+        self,
+        opensearch: OpenSearchStore,
+        sentence_summary: SentenceSummaryService,
+    ):
         """Save the OpenSearch store used by sentence-key search."""
 
         self.opensearch = opensearch
+        self.sentence_summary = sentence_summary
 
     def search(
         self,
@@ -38,7 +44,7 @@ class SentenceKeySearchService:
             sentence_key,
             analysis_group,
         )
-        sentence_key, search_keys, score_by_key = self.matching_keys(
+        sentence_key, search_keys, details_by_key = self.matching_keys(
             sentence_key,
             analysis_group,
             threshold,
@@ -51,7 +57,7 @@ class SentenceKeySearchService:
         matches = self.add_match_details(
             occurrences,
             sentence_key,
-            score_by_key,
+            details_by_key,
         )
         matches.sort(key=occurrence_match_sort_key)
         exact_count = sum(match["matchType"] == "exact" for match in matches)
@@ -70,6 +76,7 @@ class SentenceKeySearchService:
             "returnedMatches": len(matches),
             "matches": matches,
             "neuralSearchUsed": False,
+            "hybridSearchUsed": True,
         }
 
     def validate_source_sentence(
@@ -113,36 +120,23 @@ class SentenceKeySearchService:
         if not 1 <= threshold <= 100:
             raise ValueError("threshold must be between 1 and 100")
 
-        source_vector = self.opensearch.catalog_vector(
-            sentence_key,
+        details_by_source = self.sentence_summary.matching_key_details(
+            [sentence_key],
             analysis_group,
-        )
-        catalog_matches = self.opensearch.catalog_matches(
-            sentence_key,
-            source_vector,
             threshold,
-            analysis_group,
         )
-        score_by_key = {sentence_key: 100.0}
-        similar_keys = []
-        for match in catalog_matches:
-            matching_key = match["sentenceKey"]
-            if matching_key == sentence_key:
-                continue
-            percentage = float(match["similarityPercentage"])
-            if percentage < threshold:
-                continue
-            similar_keys.append(matching_key)
-            score_by_key[matching_key] = percentage
-
-        search_keys = [sentence_key, *sorted(set(similar_keys))]
-        return sentence_key, search_keys, score_by_key
+        details_by_key = details_by_source[sentence_key]
+        search_keys = [
+            sentence_key,
+            *sorted(key for key in details_by_key if key != sentence_key),
+        ]
+        return sentence_key, search_keys, details_by_key
 
     @staticmethod
     def add_match_details(
         occurrences: list,
         sentence_key: str,
-        score_by_key: dict,
+        details_by_key: dict,
     ) -> list:
         """Add exact or similar type and score to occurrence records."""
 
@@ -155,7 +149,7 @@ class SentenceKeySearchService:
             matches.append(
                 {
                     **occurrence,
-                    "matchPercentage": score_by_key[occurrence_key],
+                    **details_by_key[occurrence_key],
                     "matchType": match_type,
                 }
             )

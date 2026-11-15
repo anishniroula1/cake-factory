@@ -68,12 +68,12 @@ class DocumentMatchService:
 
         source_sentences_by_key = self._sentences_by_key(source_sentences)
         source_keys = sorted(source_sentences_by_key)
-        scores_by_source = self.sentence_summary.matching_key_scores(
+        details_by_source = self.sentence_summary.matching_key_details(
             source_keys,
             analysis_group,
             threshold,
         )
-        relations_by_target = self._relations_by_target(scores_by_source)
+        relations_by_target = self._relations_by_target(details_by_source)
 
         count_rows = self.opensearch.occurrence_counts_by_tsp_and_key(
             list(relations_by_target),
@@ -127,6 +127,7 @@ class DocumentMatchService:
             "returnedDocuments": len(documents),
             "documents": documents,
             "neuralSearchUsed": False,
+            "hybridSearchUsed": True,
         }
 
     def _source_sentences(self, tsp_id: str, analysis_group: str) -> list:
@@ -156,19 +157,16 @@ class DocumentMatchService:
         return grouped
 
     @staticmethod
-    def _relations_by_target(scores_by_source: dict) -> dict:
-        """Map each target key to every matching source key and score."""
+    def _relations_by_target(details_by_source: dict) -> dict:
+        """Map each target key to its source key and search score details."""
 
         relations = {}
-        for source_key in sorted(scores_by_source):
-            for target_key, percentage in scores_by_source[source_key].items():
+        for source_key in sorted(details_by_source):
+            for target_key, details in details_by_source[source_key].items():
                 relations.setdefault(target_key, []).append(
                     {
                         "sourceKey": source_key,
-                        "matchPercentage": float(percentage),
-                        "matchType": (
-                            "exact" if source_key == target_key else "similar"
-                        ),
+                        **details,
                     }
                 )
         return relations
@@ -253,8 +251,11 @@ class DocumentMatchService:
                     source_group["targets"].append(
                         {
                             "target": target,
-                            "matchType": relation["matchType"],
-                            "matchPercentage": relation["matchPercentage"],
+                            **{
+                                name: value
+                                for name, value in relation.items()
+                                if name != "sourceKey"
+                            },
                         }
                     )
                     source_group["targetCount"] += 1

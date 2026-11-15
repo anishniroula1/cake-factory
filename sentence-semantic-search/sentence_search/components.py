@@ -13,7 +13,10 @@ from sentence_search.sentence_summary_service import SentenceSummaryService
 opensearch_store = OpenSearchStore(config)
 sentence_summary_service = SentenceSummaryService(opensearch_store)
 all_sentence_summary_service = AllSentenceSummaryService(sentence_summary_service)
-sentence_key_search_service = SentenceKeySearchService(opensearch_store)
+sentence_key_search_service = SentenceKeySearchService(
+    opensearch_store,
+    sentence_summary_service,
+)
 paginated_sentence_key_search_service = PaginatedSentenceKeySearchService(
     opensearch_store,
     sentence_key_search_service,

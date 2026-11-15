@@ -68,4 +68,5 @@ class AllSentenceSummaryService:
             "matchingSentences": matching_sentences,
             "sentences": sentences,
             "neuralSearchUsed": False,
+            "hybridSearchUsed": True,
         }

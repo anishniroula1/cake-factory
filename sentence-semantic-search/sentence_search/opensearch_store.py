@@ -10,6 +10,7 @@ from sentence_search.open_search_client import OpenSearchClient
 from sentence_search.search_utils import (
     cosine_percentage,
     minimum_opensearch_score,
+    vector_match_details,
 )
 
 VECTOR_FIELD = "sentenceContentVector"
@@ -74,6 +75,67 @@ def catalog_vector_query(config: Config, vector: list, threshold: int) -> dict:
     if config.ivf_nprobes_enabled:
         query["method_parameters"] = {"nprobes": config.ivf_nprobes}
     return query
+
+
+def hybrid_catalog_query(
+    config: Config,
+    sentence_content: str,
+    vector: list,
+    threshold: int,
+) -> dict:
+    """Build a BM25 and vector query for one source sentence.
+
+    The vector clause keeps the existing radial ``min_score`` and optional IVF
+    ``nprobes`` setting. The BM25 clause can recover a sentence whose wording
+    is nearly identical even when a changed name lowers Titan similarity.
+    """
+
+    eligibility_filters = catalog_eligibility_filters()
+    return {
+        "size": config.hybrid_candidate_size,
+        "track_total_hits": False,
+        "_source": ["sentenceKey"],
+        "docvalue_fields": [{"field": VECTOR_FIELD, "format": "binary"}],
+        "query": {
+            "hybrid": {
+                "queries": [
+                    {
+                        "bool": {
+                            "filter": eligibility_filters,
+                            "must": [
+                                {
+                                    "match": {
+                                        "sentenceContent": {
+                                            "query": sentence_content,
+                                            "minimum_should_match": (
+                                                config.hybrid_bm25_minimum_should_match
+                                            ),
+                                        }
+                                    }
+                                }
+                            ],
+                        }
+                    },
+                    {
+                        "bool": {
+                            "filter": eligibility_filters,
+                            "must": [
+                                {
+                                    "knn": {
+                                        VECTOR_FIELD: catalog_vector_query(
+                                            config,
+                                            vector,
+                                            threshold,
+                                        )
+                                    }
+                                }
+                            ],
+                        }
+                    },
+                ]
+            }
+        },
+    }
 
 
 class OpenSearchStore:
@@ -330,6 +392,7 @@ class OpenSearchStore:
         self,
         bodies: list,
         analysis_group: str,
+        search_pipeline: str | None = None,
     ) -> list:
         """Send many catalog searches in one OpenSearch request."""
 
@@ -337,8 +400,52 @@ class OpenSearchStore:
         request = []
         for body in bodies:
             request.extend(({"index": catalog_alias}, body))
-        response = self.client.msearch(body=request)
+        parameters = None
+        if search_pipeline:
+            parameters = {"search_pipeline": search_pipeline}
+        response = self.client.msearch(body=request, params=parameters)
         return response["responses"]
+
+    def hybrid_match_details(
+        self,
+        response: dict,
+        source_key: str,
+        source_vector: list,
+    ) -> dict:
+        """Read hybrid hits and keep hybrid and cosine scores separate.
+
+        ``_score`` is the normalized BM25/vector score created by the search
+        pipeline. It cannot be converted into cosine similarity, so this
+        method calculates cosine values from the stored target vector.
+        """
+
+        if "error" in response:
+            raise RuntimeError(
+                f"OpenSearch hybrid search failed: {response['error']}"
+            )
+        matches = {}
+        for rank, hit in enumerate(response["hits"]["hits"], start=1):
+            candidate = hit["_source"]
+            candidate_key = str(candidate["sentenceKey"])
+            encoded_vectors = hit.get("fields", {}).get(VECTOR_FIELD)
+            if not encoded_vectors:
+                raise RuntimeError(
+                    "OpenSearch hybrid search did not return a catalog vector"
+                )
+            target_vector = self._decode_binary_vector(encoded_vectors[0])
+            cosine_details = vector_match_details(
+                source_vector,
+                target_vector,
+            )
+            matches[candidate_key] = {
+                **cosine_details,
+                "hybridScore": round(float(hit["_score"]), 8),
+                "hybridRank": rank,
+                "matchType": (
+                    "exact" if candidate_key == source_key else "similar"
+                ),
+            }
+        return matches
 
     def _eligible_occurrence_page(
         self,

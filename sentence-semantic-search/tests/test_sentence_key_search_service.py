@@ -72,9 +72,44 @@ class FakeOpenSearchStore:
         ]
 
 
+class FakeSentenceSummaryService:
+    def matching_key_details(self, source_keys, analysis_group, threshold):
+        assert source_keys == [SOURCE_KEY]
+        assert analysis_group == "Asylee"
+        percentages = {
+            SOURCE_KEY: 100.0,
+            SIMILAR_KEY: 92.0,
+            LOW_SCORE_KEY: 83.0,
+        }
+        return {
+            SOURCE_KEY: {
+                key: {
+                    "matchPercentage": percentage,
+                    "cosineDistance": round(1 - percentage / 100, 8),
+                    "openSearchScore": round((1 + percentage / 100) / 2, 8),
+                    "hybridScore": None,
+                    "hybridRank": None,
+                    "matchType": (
+                        "exact" if key == SOURCE_KEY else "similar"
+                    ),
+                    "matchSource": "vector",
+                }
+                for key, percentage in percentages.items()
+                if percentage >= threshold
+            }
+        }
+
+
+def service_with(opensearch):
+    return SentenceKeySearchService(
+        opensearch,
+        FakeSentenceSummaryService(),
+    )
+
+
 def test_sentence_key_search_runs_live_and_applies_threshold():
     opensearch = FakeOpenSearchStore()
-    service = SentenceKeySearchService(opensearch)
+    service = service_with(opensearch)
 
     result = service.search("A1", SOURCE_KEY, "Asylee", 90)
 
@@ -96,7 +131,7 @@ def test_sentence_key_search_runs_live_and_applies_threshold():
 
 def test_higher_query_threshold_removes_lower_score_matches():
     opensearch = FakeOpenSearchStore()
-    service = SentenceKeySearchService(opensearch)
+    service = service_with(opensearch)
 
     result = service.search("A1", SOURCE_KEY, "Asylee", 95)
 
@@ -107,7 +142,7 @@ def test_higher_query_threshold_removes_lower_score_matches():
 
 def test_lower_query_threshold_returns_more_live_matches():
     opensearch = FakeOpenSearchStore()
-    service = SentenceKeySearchService(opensearch)
+    service = service_with(opensearch)
 
     result = service.search("A1", SOURCE_KEY, "Asylee", 70)
 
@@ -124,7 +159,7 @@ def test_lower_query_threshold_returns_more_live_matches():
 def test_sentence_key_search_rejects_an_ineligible_source_sentence():
     opensearch = FakeOpenSearchStore()
     opensearch.source_is_eligible = False
-    service = SentenceKeySearchService(opensearch)
+    service = service_with(opensearch)
 
     with pytest.raises(ValueError, match="not an eligible sentence"):
         service.search("A1", SOURCE_KEY, "Asylee", 90)
