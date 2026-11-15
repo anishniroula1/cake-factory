@@ -157,7 +157,8 @@ highest-percentage-first ordering rule.
     {
       "target": {"globalId": 60, "sentenceContent": "Similar sentence"},
       "matchType": "similar",
-      "matchPercentage": 92.0
+      "matchPercentage": 74.0,
+      "hybridScore": 0.4038
     }
   ]
 }
