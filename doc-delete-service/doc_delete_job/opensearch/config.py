@@ -65,6 +65,7 @@ class Config:
 
     # Flow control
     database_delete_enabled: bool
+    send_case_similarity_backfill_message: bool = True
 
     @classmethod
     def from_environment(cls) -> Self:
@@ -87,6 +88,9 @@ class Config:
                 "CASE_SIMILARITY_BACKFILL_QUEUE_URL", ""
             ).strip(),
             database_delete_enabled=_read_boolean("DATABASE_DELETE_ENABLED", False),
+            send_case_similarity_backfill_message=_read_boolean(
+                "SEND_CASE_SIMILARITY_BACKFILL_MESSAGE", True
+            ),
         )
         config.validate()
         return config
@@ -102,8 +106,11 @@ class Config:
             "pgPort": self.pg_db_port,
             "OPENSEARCH_HOST": self.opensearch_host,
             "OPENSEARCH_IAM_ACCESS_ROLE": self.opensearch_iam_access_role,
-            "CASE_SIMILARITY_BACKFILL_QUEUE_URL": self.case_similarity_backfill_queue_url,
         }
+        if self.send_case_similarity_backfill_message:
+            required_values["CASE_SIMILARITY_BACKFILL_QUEUE_URL"] = (
+                self.case_similarity_backfill_queue_url
+            )
         missing = [name for name, value in required_values.items() if not value]
         if missing:
             raise ValueError(f"Missing required configuration: {', '.join(missing)}")

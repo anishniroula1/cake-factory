@@ -36,6 +36,7 @@ class DocumentDeleteHandler:
         case_similarity_backfill_queue_url: str,
         custom_logger: CustomLogger,
         database_delete_enabled: bool,
+        send_case_similarity_backfill_message: bool = True,
     ) -> None:
         self.sentence_occurrence_open_search_store = sentence_occurrence_open_search_store
         self.sentence_catalog_open_search_store = sentence_catalog_open_search_store
@@ -47,6 +48,9 @@ class DocumentDeleteHandler:
         self.case_similarity_backfill_queue_url = case_similarity_backfill_queue_url
         self.logger = custom_logger
         self.database_delete_enabled = database_delete_enabled
+        self.send_case_similarity_backfill_message = (
+            send_case_similarity_backfill_message
+        )
 
     def process_document_deletion(self, tsp_id: TspId) -> DeleteResult:
         """Delete OpenSearch and Titan data, then optionally delete legacy data.
@@ -107,9 +111,14 @@ class DocumentDeleteHandler:
                 "but embeddings and sentence-vector rows were not changed."
             )
 
-        # Case Similarity must refresh its application-level result after all
-        # OpenSearch and enabled database deletion work has completed.
-        self._send_to_case_similarity_backfill_queue(tsp_id)
+        # Case Similarity can be paused during a deletion run without stopping
+        # the OpenSearch and PostgreSQL cleanup performed above.
+        if self.send_case_similarity_backfill_message:
+            self._send_to_case_similarity_backfill_queue(tsp_id)
+        else:
+            self.logger.info(
+                "Case Similarity Backfill queue sending is disabled."
+            )
         self.logger.info(
             f"Document deletion removed {opensearch_deletion_result.occurrence_count} occurrence(s), "
             f"{opensearch_deletion_result.catalog_count} orphaned catalog vector(s), "

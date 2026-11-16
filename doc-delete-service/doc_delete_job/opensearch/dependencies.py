@@ -62,6 +62,7 @@ class Dependencies:
             self.config.case_similarity_backfill_queue_url,
             self.logger,
             self.config.database_delete_enabled,
+            self.config.send_case_similarity_backfill_message,
         )
         self.document_delete_job = DocumentDeleteJob(
             self.document_delete_handler,

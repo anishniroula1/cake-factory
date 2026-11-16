@@ -65,10 +65,7 @@ class DocumentDeleteJob:
             logger.info("Starting document deletion.")
             self.document_delete_handler.logger = logger
             self.document_delete_handler.process_document_deletion(tsp_id)
-            logger.info(
-                "Document deletion completed and sent the Case Similarity "
-                "Backfill SQS message."
-            )
+            logger.info("Document deletion completed.")
         except (OperationFailedError, PermanentDataError, QueueSendError) as error:
             logger.error(
                 "Document deletion stopped because of "
