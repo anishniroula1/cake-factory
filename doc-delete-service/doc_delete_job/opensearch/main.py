@@ -16,5 +16,4 @@ def run_document_delete_job(
     try:
         return service_dependencies.document_delete_job.run(tsp_ids)
     finally:
-        service_dependencies.logger.set_generic_message(None)
         service_dependencies.close()

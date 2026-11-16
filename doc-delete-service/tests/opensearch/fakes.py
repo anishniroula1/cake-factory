@@ -2,21 +2,22 @@ from types import SimpleNamespace
 
 
 class LoggerFake:
-    def __init__(self) -> None:
+    def __init__(self, common_message: str = "") -> None:
         self.messages: list[tuple[str, str]] = []
+        self.common_message = common_message
         self.generic_message = None
 
     def set_generic_message(self, message) -> None:
         self.generic_message = message
 
     def info(self, message: str) -> None:
-        self.messages.append(("info", message))
+        self.messages.append(("info", f"{self.common_message}{message}"))
 
     def warning(self, message: str) -> None:
-        self.messages.append(("warning", message))
+        self.messages.append(("warning", f"{self.common_message}{message}"))
 
     def error(self, message: str) -> None:
-        self.messages.append(("error", message))
+        self.messages.append(("error", f"{self.common_message}{message}"))
 
 
 class OccurrenceStoreFake:
@@ -125,9 +126,12 @@ class HandlerFake:
     def __init__(self, failure=None) -> None:
         self.failure = failure
         self.calls = []
+        self.loggers = []
+        self.logger = None
 
     def process_document_deletion(self, tsp_id):
         self.calls.append(tsp_id)
+        self.loggers.append(self.logger)
         if self.failure:
             raise self.failure
         return {

@@ -57,16 +57,21 @@ class DocumentDeleteJob:
     def _process_document(self, tsp_id: TspId) -> None:
         """Delete one document and notify the Case Similarity Backfill queue."""
 
-        self.logger.set_generic_message(f"tsp_id={tsp_id}")
+        logger = CustomLogger(
+            "doc_delete",
+            common_message=f"tsp_id={tsp_id} ",
+        )
         try:
-            self.logger.info("Starting document deletion.")
+            logger.info("Starting document deletion.")
+            self.document_delete_handler.logger = logger
             self.document_delete_handler.process_document_deletion(tsp_id)
-            self.logger.info(
+            logger.info(
                 "Document deletion completed and sent the Case Similarity "
                 "Backfill SQS message."
             )
         except (OperationFailedError, PermanentDataError, QueueSendError) as error:
-            self.logger.error(f"Document deletion stopped because of {safe_error_summary(error)}")
+            logger.error(
+                "Document deletion stopped because of "
+                f"{safe_error_summary(error)}"
+            )
             raise
-        finally:
-            self.logger.set_generic_message(None)

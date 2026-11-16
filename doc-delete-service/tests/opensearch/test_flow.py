@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -158,9 +159,18 @@ def test_job_processes_supplied_documents_in_order():
     logger = LoggerFake()
     job = DocumentDeleteJob(handler, logger)
 
-    processed_count = job.run([10, 20, 30])
+    with patch(
+        "doc_delete_job.opensearch.document_delete_job.CustomLogger",
+        side_effect=lambda _name, common_message: LoggerFake(common_message),
+    ):
+        processed_count = job.run([10, 20, 30])
 
-    assert (processed_count, handler.calls, logger.generic_message) == (3, [10, 20, 30], None)
+    assert (processed_count, handler.calls) == (3, [10, 20, 30])
+    assert [item.common_message for item in handler.loggers] == [
+        "tsp_id=10 ",
+        "tsp_id=20 ",
+        "tsp_id=30 ",
+    ]
 
 
 @pytest.mark.parametrize("error", [OperationFailedError("failed"), PermanentDataError("bad data"), QueueSendError("queue failed")])
@@ -169,8 +179,11 @@ def test_job_logs_failed_documents_and_continues(error):
     handler = HandlerFake(error)
     job = DocumentDeleteJob(handler, logger)
 
-    processed_count = job.run([10, 20])
+    with patch(
+        "doc_delete_job.opensearch.document_delete_job.CustomLogger",
+        side_effect=lambda _name, common_message: LoggerFake(common_message),
+    ):
+        processed_count = job.run([10, 20])
 
     assert processed_count == 0 and handler.calls == [10, 20]
     assert any('["10", "20"]' in message for level, message in logger.messages if level == "error")
-    assert logger.generic_message is None

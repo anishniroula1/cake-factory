@@ -117,7 +117,10 @@ class DocumentDeleteHandler:
             f"{database_deletion_result.deleted_embedding_count} embedding(s), and "
             f"{database_deletion_result.deleted_sentence_count} sentence row(s)."
         )
-        self.logger.info(f"Document deletion took {perf_counter() - started_at:.2f} seconds to complete.")
+        self.logger.info(
+            f"Document deletion took {perf_counter() - started_at:.2f} "
+            "seconds to complete."
+        )
         return {
             "tsp_id": tsp_id,
             "has_deleted_document": database_deletion_result.has_deleted_document,
@@ -128,7 +131,10 @@ class DocumentDeleteHandler:
             "deleted_sentence_count": database_deletion_result.deleted_sentence_count,
         }
 
-    def _delete_document_from_opensearch(self, tsp_id: TspId) -> OpenSearchDeletionResult:
+    def _delete_document_from_opensearch(
+        self,
+        tsp_id: TspId,
+    ) -> OpenSearchDeletionResult:
         """Delete one document from OpenSearch without deleting shared vectors.
         from different tsp_id with same sentence_key.
 
@@ -286,13 +292,18 @@ class DocumentDeleteHandler:
             f"Deleted source bucket count: {deletion_result.deleted_match_bucket_count}."
         )
         if not deletion_result.has_deleted_document:
-            self.logger.info("No titan_matches rows were found for this document.")
+            self.logger.info(
+                "No titan_matches rows were found for this document."
+            )
         return DatabaseDeletionResult(
             has_deleted_document=deletion_result.has_deleted_document,
             deleted_match_bucket_count=deletion_result.deleted_match_bucket_count,
         )
 
-    def _delete_legacy_document_data(self, tsp_id: TspId) -> DatabaseDeletionResult:
+    def _delete_legacy_document_data(
+        self,
+        tsp_id: TspId,
+    ) -> DatabaseDeletionResult:
         """Delete legacy embeddings and sentence rows when the toggle is enabled.
 
         Input: tsp_id=8205
@@ -314,7 +325,9 @@ class DocumentDeleteHandler:
             f"Loaded {len(sentence_vector_context.global_ids)} global ID(s) from "
             "tsp.sentences_vector."
         )
-        self.logger.info("Deleting document vectors from PostgreSQL table tsp.embeddings.")
+        self.logger.info(
+            "Deleting document vectors from PostgreSQL table tsp.embeddings."
+        )
         deleted_embedding_count = retry_operation(
             "Delete sentence embeddings",
             self.embeddings_db_store.delete_sentence_embeddings,

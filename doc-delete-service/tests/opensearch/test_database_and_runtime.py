@@ -150,4 +150,3 @@ def test_main_runs_job_and_always_closes_dependencies():
 
     dependencies.document_delete_job.run.assert_called_once_with([10, 20])
     dependencies.close.assert_called_once()
-    assert dependencies.logger.generic_message is None
