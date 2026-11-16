@@ -48,6 +48,7 @@ class Config:
     # SQS environment
     doc2vec_queue_url: str
     aws_sqs_send_event_queue_endpoint: str
+    send_historical_to_next_queue: bool = True
 
     @classmethod
     def from_environment(cls) -> Self:
@@ -73,6 +74,12 @@ class Config:
             aws_sqs_send_event_queue_endpoint=os.getenv(
                 "AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT", ""
             ).strip(),
+            send_historical_to_next_queue=(
+                os.getenv("SEND_HISTORICAL_TO_NEXT_QUEUE", "true")
+                .strip()
+                .lower()
+                == "true"
+            ),
         )
         config.validate()
         return config

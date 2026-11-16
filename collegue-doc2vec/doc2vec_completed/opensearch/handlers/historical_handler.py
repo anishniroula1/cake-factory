@@ -68,10 +68,15 @@ class HistoricalHandler:
         document_results: list[HistoricalResult] = []
         failed_tsp_ids: list[TspId] = []
         catalog_aliases: set[str] = set()
+        service_logger = self.logger
 
         for document_number, tsp_id in enumerate(tsp_ids, start=1):
             document_started_at = perf_counter()
-            self.logger.set_generic_message(f"tsp_id={tsp_id}: ")
+            logger = CustomLogger(
+                "doc2vec_completed.opensearch",
+                common_message=f"tsp_id={tsp_id} ",
+            )
+            self._use_logger(logger)
             try:
                 self.logger.info(
                     f"Processing historical document {document_number} of "
@@ -97,9 +102,9 @@ class HistoricalHandler:
                     f"Historical document processing took "
                     f"{perf_counter() - document_started_at:.2f} seconds."
                 )
-                # The tsp_id prefix belongs only to this document. Clear it so
-                # refresh and SQS batch logs do not show the last document ID.
-                self.logger.set_generic_message(None)
+                # Restore the service logger so batch-level messages do not
+                # contain the tsp_id from the last document.
+                self._use_logger(service_logger)
 
         successful_tsp_ids = [result["tsp_id"] for result in document_results]
         if successful_tsp_ids:
@@ -116,23 +121,26 @@ class HistoricalHandler:
                 custom_logger=self.logger,
             )
 
-            self.logger.info(
-                f"Sending {len(successful_tsp_ids)} completed historical "
-                "document message(s) to the next queue."
-            )
-            retry_operation(
-                "Send historical document batch to next queue",
-                self._send_sqs_messages,
-                successful_tsp_ids,
-                wait_seconds=constants.RETRY_SECONDS,
-                custom_logger=self.logger,
-            )
+            if getattr(self.config, "send_historical_to_next_queue", True):
+                self.logger.info(
+                    f"Sending {len(successful_tsp_ids)} completed historical "
+                    "document message(s) to the next queue."
+                )
+                retry_operation(
+                    "Send historical document batch to next queue",
+                    self._send_sqs_messages,
+                    successful_tsp_ids,
+                    wait_seconds=constants.RETRY_SECONDS,
+                    custom_logger=self.logger,
+                )
+            else:
+                self.logger.info(
+                    "Historical next-queue sending is disabled. The completed "
+                    "documents will not be sent to the next queue."
+                )
 
         total_source_count = sum(result["source_count"] for result in document_results)
         total_indexed_count = sum(result["indexed_count"] for result in document_results)
-        self.logger.set_generic_message(
-            f"historical_document_count={len(tsp_ids)}: "
-        )
         if failed_tsp_ids:
             failed_id_list = json.dumps([str(tsp_id) for tsp_id in failed_tsp_ids])
             self.logger.error(
@@ -156,6 +164,21 @@ class HistoricalHandler:
             "source_count": total_source_count,
             "indexed_count": total_indexed_count,
         }
+
+    def _use_logger(self, logger: CustomLogger) -> None:
+        """Use one logger throughout the current historical document.
+
+        Input: a logger whose common message is ``tsp_id=1040 ``.
+
+        The handler, worker batches, tracer classification, and OpenSearch
+        retries then write the same document context without changing a shared
+        environment-level generic message.
+        """
+
+        self.logger = logger
+        self.opensearch_helper.logger = logger
+        self.batch_processor.logger = logger
+        self.batch_processor.tracer_filtering_service.logger = logger
 
     def _process_historical_document(
         self, tsp_id: TspId
