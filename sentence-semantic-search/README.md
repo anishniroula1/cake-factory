@@ -1,9 +1,11 @@
 # Semantic sentence search
 
 This FastAPI service searches sentence data that already exists in Amazon
-OpenSearch. It does not create indexes or embeddings. When an older catalog
-document is missing its production word count or tracer classification, the
-service completes those fields before running the requested search.
+OpenSearch. It does not create indexes. The two-sentence comparison endpoint
+can generate temporary Titan embeddings for a direct comparison; it does not
+save them. When an older catalog document is missing its production word count
+or tracer classification, the service completes those fields before running
+the requested search.
 
 The service reads three aliases:
 
@@ -78,6 +80,39 @@ The paginated sentence-key endpoint keeps its existing vector-only composite
 pagination. See
 [BM25_SKLEARN_SENTENCE_SEARCH.md](BM25_SKLEARN_SENTENCE_SEARCH.md) for the
 complete scoring and merge behavior.
+
+## Compare two sentences directly
+
+```text
+POST /sentences/compare-similarity
+Content-Type: application/json
+
+{
+  "sentenceA": "John submitted the form for approval.",
+  "sentenceB": "David submitted the form for approval."
+}
+```
+
+The endpoint calls the deployed OpenSearch Titan model once for each sentence.
+It calculates cosine similarity from the two returned embeddings and separately
+calculates lexical cosine with scikit-learn binary words and adjacent word
+pairs. The vectors are used in memory and are not returned or saved.
+
+```json
+{
+  "titan": {
+    "cosineSimilarityScore": 0.73,
+    "cosineSimilarityPercentage": 73.0,
+    "cosineDistance": 0.27
+  },
+  "sklearn": {
+    "cosineSimilarityScore": 0.96,
+    "cosineSimilarityPercentage": 96.0,
+    "cosineDistance": 0.04
+  },
+  "titanEmbeddingDimension": 512
+}
+```
 
 ## Search by sentence key
 
@@ -217,11 +252,11 @@ exports read every internal catalog and occurrence page.
 Each CSV row follows the same flat source-versus-target layout used by the SQL
 comparison report. It contains source and target application ID, TSP ID,
 global ID, local sentence ID, and sentence text. The remaining columns contain
-distance, match percentage, requested OpenSearch score threshold, actual
-OpenSearch hit score, `exact` or `similar` match type, analysis group, and the
-requested percentage threshold. The export also includes the Titan vector
-similarity percentage, scikit-learn cosine similarity percentage, highest BM25
-score for the source sentence, and BM25 score for the individual hit.
+distance, match percentage, actual OpenSearch hit score, `exact` or `similar`
+match type, analysis group, and the requested percentage threshold. The export
+also includes Titan and scikit-learn cosine similarity as both decimal scores
+and percentages, the highest BM25 score for the source sentence, and the BM25
+score for the individual hit.
 
 Rows are ordered by `match_percentage` from highest to lowest. Ties use the
 lowest distance first, followed by source and target global ID. A temporary
@@ -254,6 +289,7 @@ Search configuration uses only:
 ```text
 OPENSEARCH_IVF_NPROBES_ENABLED=false
 OPENSEARCH_IVF_NPROBES=128
+OPENSEARCH_SEMANTIC_MODEL_ID=
 OPENSEARCH_OCCURRENCE_ALIAS=sentence_occurrences
 OPENSEARCH_ASYLEE_CATALOG_ALIAS=sentence_semantic_catalog_asylee
 OPENSEARCH_REFUGEE_CATALOG_ALIAS=sentence_semantic_catalog_refugee
@@ -290,6 +326,9 @@ empty.
 
 Port 443, AWS service `es`, and vector dimension 512 are code constants. Every
 search request must provide its own `threshold` query parameter.
+`OPENSEARCH_SEMANTIC_MODEL_ID` is required only by the direct two-sentence
+comparison endpoint. It must contain the deployed OpenSearch ML model ID, not
+the Bedrock foundation-model name.
 
 ## Run
 

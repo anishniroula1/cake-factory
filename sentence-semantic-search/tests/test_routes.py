@@ -7,11 +7,20 @@ def test_api_does_not_create_opensearch_indexes():
     assert "/admin/init" not in paths
     assert "/admin/seed" not in paths
     assert "/admin/storage" not in paths
-    assert all(
-        method not in path_details
-        for path_details in paths.values()
+    write_operations = {
+        (path, method)
+        for path, path_details in paths.items()
         for method in {"post", "put", "patch", "delete"}
-    )
+        if method in path_details
+    }
+    assert write_operations == {("/sentences/compare-similarity", "post")}
+
+
+def test_sentence_pair_comparison_accepts_two_sentences():
+    operation = app.openapi()["paths"]["/sentences/compare-similarity"]["post"]
+    schema = operation["requestBody"]["content"]["application/json"]["schema"]
+
+    assert schema["$ref"].endswith("/SentencePairRequest")
 
 
 def test_sentence_key_search_swagger_has_no_public_pagination():

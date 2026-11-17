@@ -38,6 +38,7 @@ class Config:
     aws_region: str
     iam_access_role: str
     opensearch_host: str
+    semantic_model_id: str
     ivf_nprobes_enabled: bool
     ivf_nprobes: int
     occurrence_alias: str
@@ -55,6 +56,10 @@ class Config:
             aws_region=os.getenv("AWS_REGION", "us-east-1").strip(),
             iam_access_role=os.getenv("IAM_ACCESS_ROLE", "").strip(),
             opensearch_host=os.getenv("OPENSEARCH_HOST", "").strip(),
+            semantic_model_id=os.getenv(
+                "OPENSEARCH_SEMANTIC_MODEL_ID",
+                "",
+            ).strip(),
             ivf_nprobes_enabled=_boolean(
                 "OPENSEARCH_IVF_NPROBES_ENABLED",
                 False,

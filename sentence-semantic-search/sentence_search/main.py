@@ -10,6 +10,9 @@ from sentence_search.csv_export_routes import router as csv_export_router
 from sentence_search.logging import logger
 from sentence_search.routes import router
 from sentence_search.sentence_match_routes import router as sentence_match_router
+from sentence_search.sentence_pair_similarity import (
+    router as sentence_pair_similarity_router,
+)
 from sentence_search.summary_routes import router as summary_router
 
 
@@ -72,4 +75,5 @@ app.add_middleware(GZipMiddleware, minimum_size=1_000, compresslevel=5)
 app.include_router(router)
 app.include_router(summary_router)
 app.include_router(sentence_match_router)
+app.include_router(sentence_pair_similarity_router)
 app.include_router(csv_export_router)
