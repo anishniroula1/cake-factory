@@ -42,7 +42,7 @@ def test_sentence_pair_returns_titan_and_sklearn_cosine_results():
     )
 
     assert result["titan"]["cosineSimilarityPercentage"] == 80.0
-    assert result["sklearn"]["cosineSimilarityPercentage"] == 81.82
+    assert result["sklearn"]["cosineSimilarityPercentage"] == 80.0
     assert result["titanEmbeddingDimension"] == 2
     assert len(client.transport.requests) == 2
 

@@ -116,4 +116,4 @@ def test_sklearn_word_vectors_return_cosine_percentages():
         ],
     )
 
-    assert scores == [100.0, 81.82]
+    assert scores == [100.0, 80.0]

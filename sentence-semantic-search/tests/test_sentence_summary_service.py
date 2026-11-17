@@ -201,9 +201,9 @@ def test_bm25_search_can_add_a_sklearn_cosine_match():
     )
 
     rescued = details["key-a"]["name-change-key"]
-    assert rescued["matchPercentage"] == 81.82
-    assert rescued["sklearnCosineSimilarityScore"] == 0.8182
-    assert rescued["sklearnCosineSimilarityPercentage"] == 81.82
+    assert rescued["matchPercentage"] == 80.0
+    assert rescued["sklearnCosineSimilarityScore"] == 0.8
+    assert rescued["sklearnCosineSimilarityPercentage"] == 80.0
 
 
 def test_sklearn_score_replaces_a_lower_titan_score_for_the_same_key():

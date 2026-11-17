@@ -68,8 +68,9 @@ that source sentence. BM25 uses `search_after`, so the configured 1,000
 candidate size is a per-request page size rather than a result limit. No
 OpenSearch search pipeline combines these scores.
 
-Each retained BM25 sentence is compared with the source sentence using
-scikit-learn binary word and adjacent-word-pair vectors with cosine similarity.
+Each retained BM25 sentence is compared with the source sentence using a
+512-feature scikit-learn `HashingVectorizer` containing binary words and
+adjacent-word pairs, followed by cosine similarity.
 A BM25-only sentence is added only when this cosine percentage meets the
 requested API threshold. If Titan and BM25 both find the same sentence key,
 the higher Titan or scikit-learn cosine percentage becomes `matchPercentage`.
@@ -95,8 +96,9 @@ Content-Type: application/json
 
 The endpoint calls the deployed OpenSearch Titan model once for each sentence.
 It calculates cosine similarity from the two returned embeddings and separately
-calculates lexical cosine with scikit-learn binary words and adjacent word
-pairs. The vectors are used in memory and are not returned or saved.
+calculates lexical cosine with a 512-feature scikit-learn `HashingVectorizer`
+using binary words and adjacent word pairs. The vectors are used in memory and
+are not returned or saved.
 
 ```json
 {

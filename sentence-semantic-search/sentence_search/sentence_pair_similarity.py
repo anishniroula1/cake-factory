@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from opensearchpy import OpenSearch
 from opensearchpy.exceptions import OpenSearchException
 from pydantic import BaseModel, Field
-from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.feature_extraction.text import HashingVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from sentence_search.components import opensearch_store
@@ -104,20 +104,16 @@ class SentencePairSimilarityService:
     def _sklearn_text_cosine(sentence_a: str, sentence_b: str) -> float:
         """Calculate lexical cosine using binary words and adjacent word pairs."""
 
-        vectorizer = CountVectorizer(
+        vectorizer = HashingVectorizer(
+            n_features=512,
             binary=True,
             lowercase=True,
             ngram_range=(1, 2),
             token_pattern=r"(?u)\b\w+\b",
+            alternate_sign=False,
+            norm=None,
         )
-        try:
-            sentence_vectors = vectorizer.fit_transform(
-                [sentence_a, sentence_b]
-            )
-        except ValueError as error:
-            if "empty vocabulary" not in str(error).lower():
-                raise
-            return 0.0
+        sentence_vectors = vectorizer.transform([sentence_a, sentence_b])
         score = float(
             cosine_similarity(
                 sentence_vectors[0:1],

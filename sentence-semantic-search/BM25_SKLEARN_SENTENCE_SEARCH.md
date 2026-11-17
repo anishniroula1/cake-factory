@@ -24,9 +24,9 @@ For each eligible source sentence:
    ```
 
 6. Keep only BM25 results at or above that cutoff.
-7. Convert the source and retained target sentences into binary word and
-   adjacent-word-pair vectors with scikit-learn. Calculate cosine similarity
-   and convert it to a percentage.
+7. Convert the source and retained target sentences into 512 hash features
+   containing binary words and adjacent-word pairs. Calculate scikit-learn
+   cosine similarity and convert it to a percentage.
 8. Merge results by `sentenceKey`.
 
 BM25 results are read with `search_after`. The configured candidate size is
@@ -66,8 +66,8 @@ Requested threshold:            80%
 Titan vector match:             none
 Highest BM25 score:             10.0
 Candidate BM25 hit score:       9.0
-Scikit-learn cosine percentage: 81.82%
-Final match percentage:         81.82%
+Scikit-learn cosine percentage: 80.00%
+Final match percentage:         80.00%
 ```
 
 The result shows that the sentence came through the lexical path without using
@@ -75,13 +75,13 @@ an internal source label:
 
 ```json
 {
-  "matchPercentage": 81.82,
-  "cosineDistance": 0.1818,
+  "matchPercentage": 80.0,
+  "cosineDistance": 0.2,
   "openSearchScore": null,
   "titanCosineSimilarityScore": null,
   "titanCosineSimilarityPercentage": null,
-  "sklearnCosineSimilarityScore": 0.8182,
-  "sklearnCosineSimilarityPercentage": 81.82,
+  "sklearnCosineSimilarityScore": 0.8,
+  "sklearnCosineSimilarityPercentage": 80.0,
   "bm25MaximumScore": 10.0,
   "bm25HitScore": 9.0,
   "matchType": "similar"
@@ -190,5 +190,5 @@ The current Sentence Similarity service is not changed by this test project.
 
 ## References
 
-- [scikit-learn CountVectorizer](https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.CountVectorizer.html)
+- [scikit-learn HashingVectorizer](https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.HashingVectorizer.html)
 - [scikit-learn cosine_similarity](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.pairwise.cosine_similarity.html)

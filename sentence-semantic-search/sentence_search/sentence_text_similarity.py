@@ -1,4 +1,4 @@
-from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.feature_extraction.text import HashingVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 
@@ -16,7 +16,7 @@ class SentenceTextSimilarity:
         more BM25 target sentences.
         Output: one cosine percentage per target in the same order.
 
-        Binary word vectors count whether each word is present, not how many
+        The 512 hash features count whether each word is present, not how many
         times it is repeated. Single words measure overlap, while adjacent word
         pairs preserve some sentence structure. The Titan vector score remains
         available as a separate semantic signal.
@@ -25,20 +25,18 @@ class SentenceTextSimilarity:
         if not target_sentences:
             return []
 
-        vectorizer = CountVectorizer(
+        vectorizer = HashingVectorizer(
+            n_features=512,
             binary=True,
             lowercase=True,
             ngram_range=(1, 2),
             token_pattern=r"(?u)\b\w+\b",
+            alternate_sign=False,
+            norm=None,
         )
-        try:
-            sentence_vectors = vectorizer.fit_transform(
-                [source_sentence, *target_sentences]
-            )
-        except ValueError as error:
-            if "empty vocabulary" not in str(error).lower():
-                raise
-            return [0.0] * len(target_sentences)
+        sentence_vectors = vectorizer.transform(
+            [source_sentence, *target_sentences]
+        )
 
         scores = cosine_similarity(
             sentence_vectors[0:1],
