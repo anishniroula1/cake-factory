@@ -178,7 +178,6 @@ highest-percentage-first ordering rule.
       "target": {"globalId": 60, "sentenceContent": "Similar sentence"},
       "matchType": "similar",
       "matchPercentage": 92.0,
-      "openSearchScoreThreshold": 90,
       "openSearchScore": 0.87,
       "titanCosineSimilarityScore": 0.74,
       "titanCosineSimilarityPercentage": 74.0,

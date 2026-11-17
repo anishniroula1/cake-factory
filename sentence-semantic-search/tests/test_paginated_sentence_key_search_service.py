@@ -100,7 +100,6 @@ class FakeOpenSearchStore:
             "sentenceKey": sentence_key,
             "sentenceContent": f"Sentence for {sentence_key[0]}",
             "similarityPercentage": percentage,
-            "openSearchScoreThreshold": 90,
             "openSearchScore": round((1 + percentage / 100) / 2, 8),
             "titanCosineSimilarityScore": percentage / 100,
             "titanCosineSimilarityPercentage": percentage,

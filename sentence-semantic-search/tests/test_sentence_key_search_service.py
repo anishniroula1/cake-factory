@@ -87,7 +87,6 @@ class FakeSentenceSummaryService:
                     "matchPercentage": percentage,
                     "cosineDistance": round(1 - percentage / 100, 8),
                     "openSearchScore": round((1 + percentage / 100) / 2, 8),
-                    "openSearchScoreThreshold": threshold,
                     "titanCosineSimilarityScore": percentage / 100,
                     "titanCosineSimilarityPercentage": percentage,
                     "sklearnCosineSimilarityScore": None,

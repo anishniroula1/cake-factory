@@ -257,7 +257,6 @@ class SentenceSummaryService:
                     "matchPercentage": 100.0,
                     "cosineDistance": 0.0,
                     "openSearchScore": 1.0,
-                    "openSearchScoreThreshold": threshold,
                     "titanCosineSimilarityScore": 1.0,
                     "titanCosineSimilarityPercentage": 100.0,
                     "sklearnCosineSimilarityScore": None,
@@ -309,7 +308,6 @@ class SentenceSummaryService:
                                     opensearch_score
                                 ),
                                 "openSearchScore": opensearch_score,
-                                "openSearchScoreThreshold": threshold,
                                 "titanCosineSimilarityScore": (
                                     cosine_similarity_score(opensearch_score)
                                 ),
@@ -470,7 +468,6 @@ class SentenceSummaryService:
                         8,
                     ),
                     "openSearchScore": None,
-                    "openSearchScoreThreshold": threshold,
                     "titanCosineSimilarityScore": None,
                     "titanCosineSimilarityPercentage": None,
                     **score_details,

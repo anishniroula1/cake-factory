@@ -77,7 +77,6 @@ an internal source label:
 {
   "matchPercentage": 81.82,
   "cosineDistance": 0.1818,
-  "openSearchScoreThreshold": 80,
   "openSearchScore": null,
   "titanCosineSimilarityScore": null,
   "titanCosineSimilarityPercentage": null,
@@ -130,8 +129,6 @@ Final match percentage:         92%
 
 - `matchPercentage` is the higher accepted cosine percentage used for final
   ranking.
-- `openSearchScoreThreshold` keeps its existing field name but is shown as the
-  requested percentage. For example, `80` means 80 percent.
 - `openSearchScore` is the raw decimal score returned by Titan/OpenSearch. It
   is empty for a BM25-only result.
 - `titanCosineSimilarityScore` converts the OpenSearch score into decimal

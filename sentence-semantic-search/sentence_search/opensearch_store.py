@@ -596,7 +596,6 @@ class OpenSearchStore:
                         "sentenceKey": candidate_key,
                         "sentenceContent": candidate["sentenceContent"],
                         "similarityPercentage": percentage,
-                        "openSearchScoreThreshold": threshold,
                         "openSearchScore": float(hit["_score"]),
                         "titanCosineSimilarityScore": (
                             cosine_similarity_score(float(hit["_score"]))

@@ -26,7 +26,6 @@ CSV_FIELDS = [
     "target_sentence",
     "match_percentage",
     "distance",
-    "opensearch_score_threshold",
     "opensearch_score",
     "titan_cosine_similarity_score",
     "titan_cosine_similarity_percentage",
@@ -264,7 +263,6 @@ class MatchCsvExportService:
                 target_sentence TEXT,
                 match_percentage REAL,
                 distance REAL,
-                opensearch_score_threshold REAL,
                 opensearch_score REAL,
                 titan_cosine_similarity_score REAL,
                 titan_cosine_similarity_percentage REAL,
@@ -396,7 +394,6 @@ class MatchCsvExportService:
             "target_sentence": target.get("sentenceContent", ""),
             "distance": relation["cosineDistance"],
             "match_percentage": relation["matchPercentage"],
-            "opensearch_score_threshold": relation["openSearchScoreThreshold"],
             "opensearch_score": relation["openSearchScore"],
             "titan_cosine_similarity_score": relation.get(
                 "titanCosineSimilarityScore"

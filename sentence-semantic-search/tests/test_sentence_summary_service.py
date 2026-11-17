@@ -179,7 +179,6 @@ def test_matching_key_details_keep_raw_score_and_distance():
 
     assert details["key-a"]["key-a"]["matchType"] == "exact"
     assert details["key-a"]["key-c"]["matchPercentage"] == 92.0
-    assert details["key-a"]["key-c"]["openSearchScoreThreshold"] == 90
     assert details["key-a"]["key-c"]["titanCosineSimilarityScore"] == 0.92
 
 
