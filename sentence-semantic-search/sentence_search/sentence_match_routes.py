@@ -24,7 +24,9 @@ SENTENCE_KEY_QUERY = Query(
 THRESHOLD_QUERY = Query(
     ge=1,
     le=100,
-    description="Minimum cosine percentage for this search.",
+    description=(
+        "Minimum accepted Titan-vector or scikit-learn word cosine percentage."
+    ),
 )
 
 

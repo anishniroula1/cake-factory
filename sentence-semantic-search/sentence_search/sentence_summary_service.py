@@ -5,9 +5,9 @@ from sentence_search.opensearch_store import (
     CATALOG_PAGE_SIZE,
     VECTOR_FIELD,
     OpenSearchStore,
+    bm25_catalog_query,
     catalog_eligibility_filters,
     catalog_vector_query,
-    hybrid_catalog_query,
 )
 from sentence_search.search_utils import (
     cosine_distance,
@@ -15,6 +15,7 @@ from sentence_search.search_utils import (
     decode_page_token,
     encode_page_token,
 )
+from sentence_search.sentence_text_similarity import SentenceTextSimilarity
 
 MSEARCH_BATCH_SIZE = 100  # Source sentences sent in one OpenSearch msearch call.
 
@@ -24,6 +25,7 @@ class SentenceSummaryService:
         """Save the OpenSearch store used by the application summary."""
 
         self.opensearch = opensearch
+        self.sentence_text_similarity = SentenceTextSimilarity()
 
     def application_summary(
         self,
@@ -152,7 +154,9 @@ class SentenceSummaryService:
             "nextToken": new_token,
             "sentences": response_sentences,
             "neuralSearchUsed": False,
-            "hybridSearchUsed": True,
+            "vectorSearchUsed": True,
+            "bm25SearchUsed": True,
+            "sklearnCosineUsed": True,
         }
 
     def _similar_keys_at_threshold(
@@ -238,9 +242,14 @@ class SentenceSummaryService:
                     "matchPercentage": 100.0,
                     "cosineDistance": 0.0,
                     "openSearchScore": 1.0,
+                    "vectorMatchPercentage": 100.0,
+                    "sklearnCosinePercentage": None,
+                    "bm25Score": None,
+                    "bm25Rank": None,
+                    "bm25MaxScore": None,
+                    "bm25ScoreThreshold": None,
+                    "selectedScoreSource": "exact",
                     "matchType": "exact",
-                    "hybridScore": None,
-                    "hybridRank": None,
                     "matchSource": "exact",
                 }
             }
@@ -286,9 +295,14 @@ class SentenceSummaryService:
                                     opensearch_score
                                 ),
                                 "openSearchScore": opensearch_score,
+                                "vectorMatchPercentage": percentage,
+                                "sklearnCosinePercentage": None,
+                                "bm25Score": None,
+                                "bm25Rank": None,
+                                "bm25MaxScore": None,
+                                "bm25ScoreThreshold": None,
+                                "selectedScoreSource": "titan_vector",
                                 "matchType": "similar",
-                                "hybridScore": None,
-                                "hybridRank": None,
                                 "matchSource": "vector",
                             }
 
@@ -302,81 +316,142 @@ class SentenceSummaryService:
                         )
             pending = next_pending
 
-        self._merge_hybrid_matches(
+        self._merge_bm25_text_matches(
             qualified,
             source_keys,
             catalog_records,
-            vectors,
             analysis_group,
             threshold,
         )
 
         return qualified
 
-    def _merge_hybrid_matches(
+    def _merge_bm25_text_matches(
         self,
         qualified: dict,
         source_keys: list,
         catalog_records: dict,
-        vectors: dict,
         analysis_group: str,
         threshold: int,
     ) -> None:
-        """Add BM25/vector hybrid candidates without removing vector matches.
+        """Merge BM25 candidates scored with scikit-learn word cosine.
 
-        The existing radial vector results remain the baseline. Hybrid search
-        can add a strong lexical match whose Titan cosine score is below the
-        requested vector threshold, such as the same sentence with a different
-        person name.
+        Titan vector matches remain the baseline. A BM25-only candidate is
+        added only when it passes both the dynamic BM25 cutoff and the requested
+        scikit-learn cosine threshold. When both searches find the same key,
+        the higher cosine percentage becomes the final match percentage.
         """
 
-        for offset in range(0, len(source_keys), MSEARCH_BATCH_SIZE):
-            batch = source_keys[offset : offset + MSEARCH_BATCH_SIZE]
-            bodies = [
-                hybrid_catalog_query(
-                    self.opensearch.config,
-                    catalog_records[source_key]["sentenceContent"],
-                    vectors[source_key],
-                    threshold,
-                )
-                for source_key in batch
-            ]
-            responses = self.opensearch.multi_search_catalog(
-                bodies,
-                analysis_group,
-                search_pipeline=(
-                    self.opensearch.config.hybrid_search_pipeline
-                ),
-            )
-            if len(responses) != len(batch):
-                raise RuntimeError(
-                    "OpenSearch returned an invalid hybrid msearch response"
-                )
-            for source_key, response in zip(batch, responses, strict=True):
-                hybrid_matches = self.opensearch.hybrid_match_details(
-                    response,
-                    source_key,
-                    vectors[source_key],
-                )
-                for target_key, hybrid_details in hybrid_matches.items():
-                    existing = qualified[source_key].get(target_key)
-                    if existing is None:
-                        qualified[source_key][target_key] = {
-                            **hybrid_details,
-                            "matchSource": "bm25_or_hybrid",
-                        }
-                        continue
-                    existing.update(
-                        {
-                            "hybridScore": hybrid_details["hybridScore"],
-                            "hybridRank": hybrid_details["hybridRank"],
-                            "matchSource": (
-                                "exact"
-                                if target_key == source_key
-                                else "vector_and_hybrid"
-                            ),
-                        }
+        # BM25 uses search_after so the configured candidate size is a page
+        # size, not a cap on the complete result set.
+        pending = [
+            (source_key, None, None, 0) for source_key in source_keys
+        ]
+        while pending:
+            next_pending = []
+            for offset in range(0, len(pending), MSEARCH_BATCH_SIZE):
+                batch = pending[offset : offset + MSEARCH_BATCH_SIZE]
+                bodies = [
+                    bm25_catalog_query(
+                        self.opensearch.config,
+                        catalog_records[source_key]["sentenceContent"],
+                        search_after,
                     )
+                    for source_key, search_after, _, _ in batch
+                ]
+                responses = self.opensearch.multi_search_catalog(
+                    bodies,
+                    analysis_group,
+                )
+                if len(responses) != len(batch):
+                    raise RuntimeError(
+                        "OpenSearch returned an invalid BM25 msearch response"
+                    )
+                for state, response in zip(batch, responses, strict=True):
+                    source_key, _, maximum_score, rank_offset = state
+                    page = self.opensearch.bm25_match_candidate_page(
+                        response,
+                        source_key,
+                        maximum_score,
+                        rank_offset,
+                    )
+                    self._merge_bm25_candidate_page(
+                        qualified[source_key],
+                        catalog_records[source_key]["sentenceContent"],
+                        page["candidates"],
+                        threshold,
+                    )
+                    if page["nextSearchAfter"] is not None:
+                        next_pending.append(
+                            (
+                                source_key,
+                                page["nextSearchAfter"],
+                                page["maximumScore"],
+                                page["nextRankOffset"],
+                            )
+                        )
+            pending = next_pending
+
+    def _merge_bm25_candidate_page(
+        self,
+        qualified_matches: dict,
+        source_content: str,
+        bm25_candidates: dict,
+        threshold: int,
+    ) -> None:
+        """Score one BM25 page and merge every qualifying candidate."""
+
+        candidate_items = list(bm25_candidates.items())
+        cosine_percentages = self.sentence_text_similarity.cosine_percentages(
+            source_content,
+            [
+                candidate["sentenceContent"]
+                for _, candidate in candidate_items
+            ],
+        )
+        for (target_key, bm25_details), cosine_percentage_value in zip(
+            candidate_items,
+            cosine_percentages,
+            strict=True,
+        ):
+            existing = qualified_matches.get(target_key)
+            if existing is None and cosine_percentage_value < threshold:
+                continue
+
+            score_details = {
+                "sklearnCosinePercentage": cosine_percentage_value,
+                "bm25Score": bm25_details["bm25Score"],
+                "bm25Rank": bm25_details["bm25Rank"],
+                "bm25MaxScore": bm25_details["bm25MaxScore"],
+                "bm25ScoreThreshold": bm25_details[
+                    "bm25ScoreThreshold"
+                ],
+            }
+            if existing is None:
+                qualified_matches[target_key] = {
+                    "matchPercentage": cosine_percentage_value,
+                    "cosineDistance": round(
+                        1.0 - (cosine_percentage_value / 100.0),
+                        8,
+                    ),
+                    "openSearchScore": None,
+                    "vectorMatchPercentage": None,
+                    **score_details,
+                    "selectedScoreSource": "sklearn_word_cosine",
+                    "matchType": "similar",
+                    "matchSource": "bm25_sklearn",
+                }
+                continue
+
+            existing.update(score_details)
+            existing["matchSource"] = "vector_and_bm25_sklearn"
+            if cosine_percentage_value > existing["matchPercentage"]:
+                existing["matchPercentage"] = cosine_percentage_value
+                existing["cosineDistance"] = round(
+                    1.0 - (cosine_percentage_value / 100.0),
+                    8,
+                )
+                existing["selectedScoreSource"] = "sklearn_word_cosine"
 
     def _catalog_search_body(
         self,

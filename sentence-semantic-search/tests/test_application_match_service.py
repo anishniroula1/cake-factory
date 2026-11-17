@@ -17,8 +17,9 @@ class FakeSentenceSummaryService:
                     "matchType": (
                         "exact" if source_key == target_key else "similar"
                     ),
-                    "hybridScore": None,
-                    "hybridRank": None,
+                    "vectorMatchPercentage": percentage,
+                    "sklearnCosinePercentage": None,
+                    "selectedScoreSource": "titan_vector",
                     "matchSource": "vector",
                 }
                 for target_key, percentage in targets.items()

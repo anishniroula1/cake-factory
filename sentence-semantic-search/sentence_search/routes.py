@@ -30,6 +30,7 @@ def health():
         "occurrenceAlias": config.occurrence_alias,
         "asyleeCatalogAlias": config.asylee_catalog_alias,
         "refugeeCatalogAlias": config.refugee_catalog_alias,
+        "tracerAlias": config.tracer_alias,
         "ivfNprobesEnabled": config.ivf_nprobes_enabled,
         "ivfNprobes": (
             config.ivf_nprobes if config.ivf_nprobes_enabled else None

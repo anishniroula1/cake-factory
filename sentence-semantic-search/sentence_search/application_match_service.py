@@ -140,7 +140,9 @@ class ApplicationMatchService:
             "returnedApplications": len(applications),
             "applications": applications,
             "neuralSearchUsed": False,
-            "hybridSearchUsed": True,
+            "vectorSearchUsed": True,
+            "bm25SearchUsed": True,
+            "sklearnCosineUsed": True,
         }
 
     def _source_sentences(

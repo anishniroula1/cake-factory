@@ -9,12 +9,11 @@ class FakeOpenSearchStore:
         self.config = SimpleNamespace(
             ivf_nprobes_enabled=True,
             ivf_nprobes=16,
-            hybrid_candidate_size=1000,
-            hybrid_bm25_minimum_should_match="70%",
-            hybrid_search_pipeline="sentence-hybrid-search-pipeline",
+            bm25_candidate_size=1000,
+            bm25_threshold_percentage=80,
         )
         self.msearch_calls = 0
-        self.hybrid_matches = {}
+        self.bm25_candidates = {}
 
     def application_occurrence_page(
         self,
@@ -68,7 +67,11 @@ class FakeOpenSearchStore:
         return {
             key: {
                 "sentenceKey": key,
-                "sentenceContent": f"Sentence for {key}",
+                "sentenceContent": (
+                    "John submitted the form for approval"
+                    if key == "key-a"
+                    else f"Sentence for {key}"
+                ),
             }
             for key in sentence_keys
         }
@@ -77,12 +80,10 @@ class FakeOpenSearchStore:
         self,
         bodies,
         analysis_group,
-        search_pipeline=None,
     ):
         assert analysis_group == "Asylee"
         self.msearch_calls += 1
-        if search_pipeline:
-            assert search_pipeline == "sentence-hybrid-search-pipeline"
+        if bodies and "must" in bodies[0]["query"]["bool"]:
             return [{"hits": {"hits": []}} for _ in bodies]
         responses = []
         for body in bodies:
@@ -108,10 +109,20 @@ class FakeOpenSearchStore:
             )
         return responses
 
-    def hybrid_match_details(self, response, source_key, source_vector):
+    def bm25_match_candidate_page(
+        self,
+        response,
+        source_key,
+        maximum_score,
+        rank_offset,
+    ):
         assert response == {"hits": {"hits": []}}
-        assert source_vector == [1.0, 0.0]
-        return self.hybrid_matches.get(source_key, {})
+        return {
+            "candidates": self.bm25_candidates.get(source_key, {}),
+            "maximumScore": maximum_score,
+            "nextSearchAfter": None,
+            "nextRankOffset": rank_offset,
+        }
 
     @staticmethod
     def _bucket(sentence_key, score):
@@ -173,17 +184,41 @@ def test_matching_key_details_keep_raw_score_and_distance():
     assert details["key-a"]["key-c"]["matchSource"] == "vector"
 
 
-def test_hybrid_search_can_add_a_lexical_match_below_vector_threshold():
+def test_bm25_search_can_add_a_sklearn_cosine_match():
     opensearch = FakeOpenSearchStore()
-    opensearch.hybrid_matches = {
+    opensearch.bm25_candidates = {
         "key-a": {
             "name-change-key": {
-                "matchPercentage": 73.0,
-                "cosineDistance": 0.27,
-                "openSearchScore": 0.865,
-                "matchType": "similar",
-                "hybridScore": 0.91,
-                "hybridRank": 2,
+                "sentenceContent": "David submitted the form for approval",
+                "bm25Score": 9.0,
+                "bm25Rank": 2,
+                "bm25MaxScore": 10.0,
+                "bm25ScoreThreshold": 8.0,
+            }
+        }
+    }
+
+    details = SentenceSummaryService(opensearch).matching_key_details(
+        ["key-a"],
+        "Asylee",
+        80,
+    )
+
+    rescued = details["key-a"]["name-change-key"]
+    assert rescued["matchPercentage"] == 81.82
+    assert rescued["matchSource"] == "bm25_sklearn"
+
+
+def test_sklearn_score_replaces_a_lower_titan_score_for_the_same_key():
+    opensearch = FakeOpenSearchStore()
+    opensearch.bm25_candidates = {
+        "key-a": {
+            "key-c": {
+                "sentenceContent": "John submitted the form for approval",
+                "bm25Score": 10.0,
+                "bm25Rank": 1,
+                "bm25MaxScore": 10.0,
+                "bm25ScoreThreshold": 8.0,
             }
         }
     }
@@ -194,6 +229,7 @@ def test_hybrid_search_can_add_a_lexical_match_below_vector_threshold():
         90,
     )
 
-    rescued = details["key-a"]["name-change-key"]
-    assert rescued["matchPercentage"] == 73.0
-    assert rescued["matchSource"] == "bm25_or_hybrid"
+    match = details["key-a"]["key-c"]
+    assert match["matchPercentage"] == 100.0
+    assert match["vectorMatchPercentage"] == 92.0
+    assert match["selectedScoreSource"] == "sklearn_word_cosine"

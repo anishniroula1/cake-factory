@@ -127,7 +127,9 @@ class DocumentMatchService:
             "returnedDocuments": len(documents),
             "documents": documents,
             "neuralSearchUsed": False,
-            "hybridSearchUsed": True,
+            "vectorSearchUsed": True,
+            "bm25SearchUsed": True,
+            "sklearnCosineUsed": True,
         }
 
     def _source_sentences(self, tsp_id: str, analysis_group: str) -> list:

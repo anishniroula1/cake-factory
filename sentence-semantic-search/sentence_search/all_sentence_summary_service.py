@@ -68,5 +68,7 @@ class AllSentenceSummaryService:
             "matchingSentences": matching_sentences,
             "sentences": sentences,
             "neuralSearchUsed": False,
-            "hybridSearchUsed": True,
+            "vectorSearchUsed": True,
+            "bm25SearchUsed": True,
+            "sklearnCosineUsed": True,
         }

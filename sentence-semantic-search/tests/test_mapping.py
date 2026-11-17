@@ -214,6 +214,9 @@ class OccurrenceCatalogJoinClient:
                             "sentenceKey": "eligible-key",
                             "sentenceContent": "This sentence has five useful words",
                             "wordCount": 6,
+                            "isNonMatcher": False,
+                            "isTracer": False,
+                            "isFormLanguage": False,
                         }
                     }
                 ]
@@ -333,10 +336,9 @@ def test_source_sentence_eligibility_checks_catalog_then_occurrence():
 
     assert exists is True
     assert client.catalog_request["index"] == config.asylee_catalog_alias
-    assert client.catalog_request["body"]["query"]["bool"]["filter"] == [
-        {"ids": {"values": ["key-1"]}},
-        *catalog_eligibility_filters(),
-    ]
+    assert client.catalog_request["body"]["query"] == {
+        "ids": {"values": ["key-1"]}
+    }
     assert client.count_request["body"]["query"]["bool"]["filter"] == [
         {"term": {"sentenceKey": "key-1"}},
         {"term": {"analysisGroup": "Asylee"}},

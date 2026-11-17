@@ -76,7 +76,9 @@ class SentenceKeySearchService:
             "returnedMatches": len(matches),
             "matches": matches,
             "neuralSearchUsed": False,
-            "hybridSearchUsed": True,
+            "vectorSearchUsed": True,
+            "bm25SearchUsed": True,
+            "sklearnCosineUsed": True,
         }
 
     def validate_source_sentence(

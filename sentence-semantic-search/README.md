@@ -1,8 +1,9 @@
 # Semantic sentence search
 
-This is a read-only FastAPI service for searching sentence data that already
-exists in Amazon OpenSearch. It never creates, updates, refreshes, or deletes an
-OpenSearch document or index.
+This FastAPI service searches sentence data that already exists in Amazon
+OpenSearch. It does not create indexes or embeddings. When an older catalog
+document is missing its production word count or tracer classification, the
+service completes those fields before running the requested search.
 
 The service reads three aliases:
 
@@ -10,6 +11,8 @@ The service reads three aliases:
   and application identifiers.
 - `sentence_semantic_catalog_asylee` contains unique Asylee sentence vectors.
 - `sentence_semantic_catalog_refugee` contains unique Refugee sentence vectors.
+- `tracer_form_language_catalog` contains the reference vectors used to
+  classify older catalog sentences with missing flags.
 
 The physical indexes, aliases, mappings, Titan embeddings, and IVF model are
 managed outside this application.
@@ -30,34 +33,51 @@ checks those keys in the catalog selected by `analysisGroup`, and joins the
 catalog sentence text and word count into the response. Occurrence queries use
 only fields defined by the occurrence mapping.
 
-New catalog rows do not contain classification flags until Sentence Similarity
-checks them. A missing flag is treated like the initial false value. Once a
-flag is explicitly saved as true, the sentence is excluded from every search.
+Before filtering, the service checks every source key loaded from the
+occurrence index. If `wordCount` is missing, it applies the same Unicode word,
+number, punctuation, and repeated-word rules used by production Doc2Vec. If
+any classification flag is missing, it searches the 100 closest tracer
+references and applies the production 70 percent classification threshold.
+The completed metadata is saved with `refresh=wait_for`, then the filtered
+search continues.
+
+Only sentences with `wordCount > 4` and false values for `isNonMatcher`,
+`isTracer`, and `isFormLanguage` are searched. Missing boolean fields in a
+filtered target document behave like false, matching OpenSearch `must_not`
+filter behavior.
 
 Matching also stays inside the requested `analysisGroup` and excludes
 occurrences owned by the source application.
 
-## Hybrid BM25 and vector matching
+## Titan vector, BM25, and scikit-learn matching
 
-The primary sentence-key, application, and TSP-document searches combine two
-signals from the selected sentence catalog:
+The primary sentence-key, application, TSP-document, and CSV searches use two
+independent candidate searches against the selected sentence catalog:
 
-- BM25 measures how closely the sentence words match.
 - Titan vector similarity measures semantic meaning through the existing
   Faiss IVF SQ16 vector field.
+- BM25 finds sentences with strong word overlap.
 
-The existing vector threshold is still sent as the k-NN `min_score`. Hybrid
-search can additionally recover a sentence with nearly identical wording when
-a changed name lowers its Titan cosine similarity. The response keeps
-`matchPercentage` and `hybridScore` separate because the normalized hybrid
-score is not a cosine percentage.
+The Titan vector search keeps the requested threshold as its radial k-NN
+`min_score` and reads every composite result page. BM25 separately requires 80
+percent of the source terms and keeps
+only results scoring at least 80 percent of the highest BM25 score returned for
+that source sentence. BM25 uses `search_after`, so the configured 1,000
+candidate size is a per-request page size rather than a result limit. No
+OpenSearch search pipeline combines these scores.
+
+Each retained BM25 sentence is compared with the source sentence using
+scikit-learn binary word and adjacent-word-pair vectors with cosine similarity.
+A BM25-only sentence is added only when this cosine percentage meets the
+requested API threshold. If Titan and BM25 both find the same sentence key,
+the higher Titan or scikit-learn cosine percentage becomes `matchPercentage`.
+The response keeps the component scores so the selected result can be
+explained.
 
 The paginated sentence-key endpoint keeps its existing vector-only composite
-pagination. The non-paginated sentence-key endpoint and the complete
-application, document, summary, and CSV flows use the hybrid matching path.
-
-See [HYBRID_SEARCH_PIPELINE.md](HYBRID_SEARCH_PIPELINE.md) for the complete
-flow, score behavior, pipeline commands, and tuning guidance.
+pagination. See
+[BM25_SKLEARN_SENTENCE_SEARCH.md](BM25_SKLEARN_SENTENCE_SEARCH.md) for the
+complete scoring and merge behavior.
 
 ## Search by sentence key
 
@@ -157,8 +177,11 @@ highest-percentage-first ordering rule.
     {
       "target": {"globalId": 60, "sentenceContent": "Similar sentence"},
       "matchType": "similar",
-      "matchPercentage": 74.0,
-      "hybridScore": 0.4038
+      "matchPercentage": 92.0,
+      "vectorMatchPercentage": 74.0,
+      "sklearnCosinePercentage": 92.0,
+      "bm25Score": 38.0,
+      "selectedScoreSource": "sklearn_word_cosine"
     }
   ]
 }
@@ -192,9 +215,9 @@ Each CSV row follows the same flat source-versus-target layout used by the SQL
 comparison report. It contains source and target application ID, TSP ID,
 global ID, local sentence ID, and sentence text. The remaining columns contain
 distance, match percentage, raw OpenSearch score, `exact` or `similar` match
-type, analysis group, and requested threshold. Hybrid exports also include
-`hybrid_score`, `hybrid_rank`, and `match_source` so the BM25/vector ranking is
-visible without replacing the Titan cosine percentage.
+type, analysis group, and requested threshold. The export also includes the
+Titan vector percentage, scikit-learn cosine percentage, BM25 score, BM25
+rank, dynamic BM25 cutoff, selected score source, and match source.
 
 Rows are ordered by `match_percentage` from highest to lowest. Ties use the
 lowest distance first, followed by source and target global ID. A temporary
@@ -230,29 +253,23 @@ OPENSEARCH_IVF_NPROBES=128
 OPENSEARCH_OCCURRENCE_ALIAS=sentence_occurrences
 OPENSEARCH_ASYLEE_CATALOG_ALIAS=sentence_semantic_catalog_asylee
 OPENSEARCH_REFUGEE_CATALOG_ALIAS=sentence_semantic_catalog_refugee
-OPENSEARCH_HYBRID_SEARCH_PIPELINE=sentence-hybrid-search-pipeline
-OPENSEARCH_HYBRID_CANDIDATE_SIZE=1000
-OPENSEARCH_HYBRID_BM25_MINIMUM_SHOULD_MATCH=70%
+OPENSEARCH_TRACER_ALIAS=tracer_form_language_catalog
+OPENSEARCH_BM25_CANDIDATE_SIZE=1000
+OPENSEARCH_BM25_THRESHOLD_PERCENTAGE=80
 ```
 
 Every endpoint uses the catalog belonging to its `analysisGroup`. Asylee
 requests use `OPENSEARCH_ASYLEE_CATALOG_ALIAS`, while Refugee requests use
 `OPENSEARCH_REFUGEE_CATALOG_ALIAS`.
 
+The OpenSearch role needs read access to the occurrence, catalog, and tracer
+aliases. It also needs update access to the Asylee and Refugee catalog aliases
+so missing production metadata can be completed before a search.
+
 Set `OPENSEARCH_IVF_NPROBES_ENABLED=true` only for a catalog that supports IVF
 `nprobes`. When it is false, the application does not send
 `method_parameters.nprobes` in any vector query. The numeric nprobes value is
 ignored while the flag is false.
-
-Create the configured search pipeline before calling a hybrid endpoint:
-
-```bash
-make pipeline-create
-```
-
-The default pipeline gives BM25 40 percent of the combined score and the Titan
-vector query 60 percent. Use `manage_hybrid_search_pipeline.py update` to test
-other weights without rebuilding an index.
 
 The OpenSearch client still requires its connection values:
 

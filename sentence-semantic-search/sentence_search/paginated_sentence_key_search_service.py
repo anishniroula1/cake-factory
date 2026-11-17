@@ -114,6 +114,9 @@ class PaginatedSentenceKeySearchService:
             "nextToken": new_token,
             "matches": matches,
             "neuralSearchUsed": False,
+            "vectorSearchUsed": True,
+            "bm25SearchUsed": False,
+            "sklearnCosineUsed": False,
         }
 
     def _catalog_page_with_occurrences(

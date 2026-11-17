@@ -6,9 +6,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DEFAULT_MATCH_THRESHOLD = 90
-DEFAULT_HYBRID_SEARCH_PIPELINE = "sentence-hybrid-search-pipeline"
-DEFAULT_HYBRID_CANDIDATE_SIZE = 1000
-DEFAULT_BM25_MINIMUM_SHOULD_MATCH = "70%"
+DEFAULT_BM25_CANDIDATE_SIZE = 1000
+DEFAULT_BM25_THRESHOLD_PERCENTAGE = 80
 
 
 def _integer(name: str, default: int, minimum: int = 1) -> int:
@@ -45,9 +44,9 @@ class Config:
     occurrence_alias: str
     asylee_catalog_alias: str
     refugee_catalog_alias: str
-    hybrid_search_pipeline: str
-    hybrid_candidate_size: int
-    hybrid_bm25_minimum_should_match: str
+    tracer_alias: str
+    bm25_candidate_size: int
+    bm25_threshold_percentage: int
 
     @classmethod
     def from_environment(cls):
@@ -74,18 +73,18 @@ class Config:
                 "OPENSEARCH_REFUGEE_CATALOG_ALIAS",
                 "sentence_semantic_catalog_refugee",
             ).strip(),
-            hybrid_search_pipeline=os.getenv(
-                "OPENSEARCH_HYBRID_SEARCH_PIPELINE",
-                DEFAULT_HYBRID_SEARCH_PIPELINE,
+            tracer_alias=os.getenv(
+                "OPENSEARCH_TRACER_ALIAS",
+                "tracer_form_language_catalog",
             ).strip(),
-            hybrid_candidate_size=_integer(
-                "OPENSEARCH_HYBRID_CANDIDATE_SIZE",
-                DEFAULT_HYBRID_CANDIDATE_SIZE,
+            bm25_candidate_size=_integer(
+                "OPENSEARCH_BM25_CANDIDATE_SIZE",
+                DEFAULT_BM25_CANDIDATE_SIZE,
             ),
-            hybrid_bm25_minimum_should_match=os.getenv(
-                "OPENSEARCH_HYBRID_BM25_MINIMUM_SHOULD_MATCH",
-                DEFAULT_BM25_MINIMUM_SHOULD_MATCH,
-            ).strip(),
+            bm25_threshold_percentage=_integer(
+                "OPENSEARCH_BM25_THRESHOLD_PERCENTAGE",
+                DEFAULT_BM25_THRESHOLD_PERCENTAGE,
+            ),
         )
         config.validate()
         return config
@@ -99,27 +98,15 @@ class Config:
             self.occurrence_alias,
             self.asylee_catalog_alias,
             self.refugee_catalog_alias,
+            self.tracer_alias,
         }
         if "" in aliases:
             raise ValueError("Every OpenSearch alias is required")
-        if len(aliases) != 3:
+        if len(aliases) != 4:
             raise ValueError("Every OpenSearch alias must be different")
-        if not self.hybrid_search_pipeline:
-            raise ValueError("OPENSEARCH_HYBRID_SEARCH_PIPELINE is required")
-        minimum_should_match = self.hybrid_bm25_minimum_should_match
-        if not minimum_should_match.endswith("%"):
+        if not 1 <= self.bm25_threshold_percentage <= 100:
             raise ValueError(
-                "OPENSEARCH_HYBRID_BM25_MINIMUM_SHOULD_MATCH must be a percentage"
-            )
-        try:
-            percentage = int(minimum_should_match.removesuffix("%"))
-        except ValueError as error:
-            raise ValueError(
-                "OPENSEARCH_HYBRID_BM25_MINIMUM_SHOULD_MATCH must be a percentage"
-            ) from error
-        if not 1 <= percentage <= 100:
-            raise ValueError(
-                "OPENSEARCH_HYBRID_BM25_MINIMUM_SHOULD_MATCH must be between 1% and 100%"
+                "OPENSEARCH_BM25_THRESHOLD_PERCENTAGE must be between 1 and 100"
             )
 
     def catalog_alias_for(self, analysis_group: str) -> str:

@@ -1,7 +1,6 @@
 import base64
 import binascii
 import json
-import math
 
 
 def minimum_opensearch_score(threshold: int) -> float:
@@ -50,42 +49,6 @@ def cosine_distance(opensearch_score: float) -> float:
     cosine_similarity = (2.0 * opensearch_score) - 1.0
     cosine_similarity = max(-1.0, min(1.0, cosine_similarity))
     return round(1.0 - cosine_similarity, 8)
-
-
-def vector_cosine_similarity(source_vector: list, target_vector: list) -> float:
-    """Calculate cosine similarity directly from two stored vectors.
-
-    Hybrid search returns a normalized combined score, not the raw k-NN
-    score. Reading the target vector lets the API continue reporting the real
-    cosine similarity separately from the hybrid ranking score.
-    """
-
-    if len(source_vector) != len(target_vector) or not source_vector:
-        raise ValueError("Vectors must have the same non-zero dimension")
-    dot_product = sum(
-        source_value * target_value
-        for source_value, target_value in zip(
-            source_vector,
-            target_vector,
-            strict=True,
-        )
-    )
-    source_norm = math.sqrt(sum(value * value for value in source_vector))
-    target_norm = math.sqrt(sum(value * value for value in target_vector))
-    if source_norm == 0 or target_norm == 0:
-        raise ValueError("Vectors cannot have a zero magnitude")
-    return max(-1.0, min(1.0, dot_product / (source_norm * target_norm)))
-
-
-def vector_match_details(source_vector: list, target_vector: list) -> dict:
-    """Return cosine metrics in the same format used by k-NN results."""
-
-    similarity = vector_cosine_similarity(source_vector, target_vector)
-    return {
-        "matchPercentage": round(max(0.0, similarity) * 100.0, 2),
-        "cosineDistance": round(1.0 - similarity, 8),
-        "openSearchScore": round((1.0 + similarity) / 2.0, 8),
-    }
 
 
 def encode_page_token(state: dict) -> str:

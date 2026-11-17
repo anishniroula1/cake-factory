@@ -2,6 +2,7 @@ import base64
 import binascii
 import struct
 import time
+from datetime import UTC, datetime
 
 from opensearchpy import NotFoundError
 
@@ -10,8 +11,8 @@ from sentence_search.open_search_client import OpenSearchClient
 from sentence_search.search_utils import (
     cosine_percentage,
     minimum_opensearch_score,
-    vector_match_details,
 )
+from sentence_search.text import sentence_word_count
 
 VECTOR_FIELD = "sentenceContentVector"
 VECTOR_DIMENSION = 512
@@ -21,6 +22,10 @@ VECTOR_BATCH_SIZE = 1_000  # Catalog vectors read in one OpenSearch request.
 MATCH_RESULT_BATCH_SIZE = 5_000  # Occurrences read per internal search page.
 APPLICATION_BUCKET_PAGE_SIZE = 1_000  # Application/key count buckets per page.
 OCCURRENCE_SCAN_PAGE_SIZE = 1_000  # Occurrences checked per catalog join.
+TRACER_TOP_K = 100  # Closest tracer references checked for classification.
+TRACER_THRESHOLD = 70  # Minimum tracer cosine percentage used for a flag.
+TRACER_MSEARCH_BATCH_SIZE = 100
+CLASSIFICATION_FIELDS = ("isNonMatcher", "isTracer", "isFormLanguage")
 OCCURRENCE_SOURCE_FIELDS = [
     "applicationId",
     "tspId",
@@ -46,9 +51,10 @@ def catalog_eligibility_filters() -> list:
     """Return eligibility rules that exist only in sentence catalogs.
 
     A matchable sentence is not a non-matcher, tracer, or form-language
-    sentence and contains at least five meaningful words. DOC2Vec does not
-    write classification fields on a new catalog row. A missing flag therefore
-    has the same initial meaning as false; only an explicit true is excluded.
+    sentence and contains at least five meaningful words. OpenSearch
+    ``must_not`` excludes only an explicit true flag, so a missing target flag
+    behaves like false. Source catalog metadata is completed before this final
+    filter runs.
     """
 
     return [
@@ -77,65 +83,47 @@ def catalog_vector_query(config: Config, vector: list, threshold: int) -> dict:
     return query
 
 
-def hybrid_catalog_query(
+def bm25_catalog_query(
     config: Config,
     sentence_content: str,
-    vector: list,
-    threshold: int,
+    search_after: list | None = None,
 ) -> dict:
-    """Build a BM25 and vector query for one source sentence.
+    """Build a separate BM25 candidate query for one source sentence.
 
-    The vector clause keeps the existing radial ``min_score`` and optional IVF
-    ``nprobes`` setting. The BM25 clause can recover a sentence whose wording
-    is nearly identical even when a changed name lowers Titan similarity.
+    BM25 finds sentences with strong word overlap. The caller later applies a
+    dynamic BM25 score cutoff and scikit-learn cosine threshold without a
+    score-normalization search pipeline.
     """
 
-    eligibility_filters = catalog_eligibility_filters()
-    return {
-        "size": config.hybrid_candidate_size,
+    body = {
+        "size": config.bm25_candidate_size,
         "track_total_hits": False,
-        "_source": ["sentenceKey"],
-        "docvalue_fields": [{"field": VECTOR_FIELD, "format": "binary"}],
+        "track_scores": True,
+        "_source": ["sentenceKey", "sentenceContent"],
+        # A stable second sort value lets search_after retrieve every page
+        # when more than one catalog document has the same BM25 score.
+        "sort": [{"_score": "desc"}, {"sentenceKey": "asc"}],
         "query": {
-            "hybrid": {
-                "queries": [
+            "bool": {
+                "filter": catalog_eligibility_filters(),
+                "must": [
                     {
-                        "bool": {
-                            "filter": eligibility_filters,
-                            "must": [
-                                {
-                                    "match": {
-                                        "sentenceContent": {
-                                            "query": sentence_content,
-                                            "minimum_should_match": (
-                                                config.hybrid_bm25_minimum_should_match
-                                            ),
-                                        }
-                                    }
-                                }
-                            ],
+                        "match": {
+                            "sentenceContent": {
+                                "query": sentence_content,
+                                "minimum_should_match": (
+                                    f"{config.bm25_threshold_percentage}%"
+                                ),
+                            }
                         }
-                    },
-                    {
-                        "bool": {
-                            "filter": eligibility_filters,
-                            "must": [
-                                {
-                                    "knn": {
-                                        VECTOR_FIELD: catalog_vector_query(
-                                            config,
-                                            vector,
-                                            threshold,
-                                        )
-                                    }
-                                }
-                            ],
-                        }
-                    },
+                    }
                 ]
             }
         },
     }
+    if search_after is not None:
+        body["search_after"] = search_after
+    return body
 
 
 class OpenSearchStore:
@@ -157,6 +145,8 @@ class OpenSearchStore:
     def catalog_vector(self, key: str, analysis_group: str) -> list:
         """Read one saved vector using fast binary doc values."""
 
+        if key not in self.catalog_records([key], analysis_group):
+            raise RuntimeError(f"Catalog sentence is not eligible for {key}")
         vectors = self.catalog_vectors([key], analysis_group)
         if key not in vectors:
             raise RuntimeError(f"Catalog vector does not exist for {key}")
@@ -207,16 +197,15 @@ class OpenSearchStore:
                     )
         return vectors
 
-    def catalog_records(
+    def _raw_catalog_records(
         self,
         sentence_keys: list,
         analysis_group: str,
     ) -> dict:
-        """Load eligible catalog metadata keyed by sentence key.
+        """Load catalog data without applying matching eligibility filters.
 
-        Occurrence documents do not contain sentence text, word count, or
-        classification flags. This method reads those values from the catalog
-        selected by the analysis group and leaves ineligible keys out.
+        Missing metadata must remain visible here so it can be completed before
+        the final filtered sentence search runs.
         """
 
         records = {}
@@ -229,23 +218,225 @@ class OpenSearchStore:
                     "size": len(batch),
                     "track_total_hits": False,
                     "_source": CATALOG_SOURCE_FIELDS,
-                    "query": {
-                        "bool": {
-                            "filter": [
-                                {"ids": {"values": batch}},
-                                *catalog_eligibility_filters(),
-                            ]
-                        }
-                    },
+                    "docvalue_fields": [
+                        "sentenceKey",
+                        {"field": VECTOR_FIELD, "format": "binary"},
+                    ],
+                    "query": {"ids": {"values": batch}},
                 },
             )
-            for hit in response["hits"]["hits"]:
-                source = dict(hit["_source"])
-                source.setdefault("isNonMatcher", False)
-                source.setdefault("isTracer", False)
-                source.setdefault("isFormLanguage", False)
-                records[str(source["sentenceKey"])] = source
+            for hit in response.get("hits", {}).get("hits", []):
+                source = dict(hit.get("_source") or {})
+                fields = hit.get("fields", {})
+                key_values = fields.get("sentenceKey")
+                sentence_key = str(
+                    source.get("sentenceKey")
+                    or (key_values[0] if key_values else hit.get("_id"))
+                )
+                source["sentenceKey"] = sentence_key
+                vector_values = fields.get(VECTOR_FIELD)
+                if vector_values:
+                    source["_catalogVector"] = self._decode_binary_vector(
+                        vector_values[0]
+                    )
+                records[sentence_key] = source
         return records
+
+    def _complete_catalog_metadata(
+        self,
+        records: dict,
+        analysis_group: str,
+    ) -> None:
+        """Fill missing word counts and tracer flags before sentence search.
+
+        Word counts use the production Doc2Vec rule. A catalog sentence with
+        any missing classification flag is classified from the closest tracer
+        records, then the completed fields are saved back to its catalog.
+        """
+
+        updates = {}
+        classification_records = []
+        for sentence_key, record in records.items():
+            update = {}
+            if "wordCount" not in record or record["wordCount"] is None:
+                sentence_content = record.get("sentenceContent")
+                if not isinstance(sentence_content, str):
+                    raise RuntimeError(
+                        f"Catalog sentence content does not exist for {sentence_key}"
+                    )
+                update["wordCount"] = sentence_word_count(sentence_content)
+
+            if not all(
+                record.get(field) is not None
+                for field in CLASSIFICATION_FIELDS
+            ):
+                vector = record.get("_catalogVector")
+                if not isinstance(vector, list):
+                    raise RuntimeError(
+                        f"Catalog vector does not exist for {sentence_key}"
+                    )
+                classification_records.append((sentence_key, vector))
+
+            if update:
+                updates[sentence_key] = update
+
+        if classification_records:
+            classifications = self._tracer_classifications(
+                classification_records,
+                analysis_group,
+            )
+            for sentence_key, classification in classifications.items():
+                updates.setdefault(sentence_key, {}).update(classification)
+
+        if not updates:
+            return
+
+        updated_at = datetime.now(UTC).isoformat()
+        bulk_body = []
+        for sentence_key, update in updates.items():
+            update["updatedAt"] = updated_at
+            bulk_body.extend(
+                (
+                    {"update": {"_id": sentence_key}},
+                    {"doc": update},
+                )
+            )
+        response = self.client.bulk(
+            index=self.config.catalog_alias_for(analysis_group),
+            body=bulk_body,
+            params={"refresh": "wait_for"},
+        )
+        if response.get("errors"):
+            failed_count = sum(
+                1
+                for item in response.get("items", [])
+                if int(item.get("update", {}).get("status", 500)) >= 300
+            )
+            raise RuntimeError(
+                f"OpenSearch rejected {failed_count} catalog metadata update(s)"
+            )
+
+        for sentence_key, update in updates.items():
+            records[sentence_key].update(update)
+
+    def _tracer_classifications(
+        self,
+        records: list[tuple[str, list]],
+        analysis_group: str,
+    ) -> dict:
+        """Classify catalog sentences using the Doc2Vec tracer search rule."""
+
+        classifications = {}
+        canonical_group = self.config.canonical_analysis_group(analysis_group)
+        for offset in range(0, len(records), TRACER_MSEARCH_BATCH_SIZE):
+            batch = records[offset : offset + TRACER_MSEARCH_BATCH_SIZE]
+            request = []
+            for _, vector in batch:
+                request.extend(
+                    (
+                        {"index": self.config.tracer_alias},
+                        {
+                            "size": TRACER_TOP_K,
+                            "track_total_hits": False,
+                            "_source": ["isNonMatcher", "isFormLanguage"],
+                            "query": {
+                                "bool": {
+                                    "filter": [
+                                        {
+                                            "term": {
+                                                "analysisGroup": canonical_group
+                                            }
+                                        }
+                                    ],
+                                    "must": [
+                                        {
+                                            "knn": {
+                                                VECTOR_FIELD: {
+                                                    "vector": vector,
+                                                    "k": TRACER_TOP_K,
+                                                }
+                                            }
+                                        }
+                                    ],
+                                }
+                            },
+                        },
+                    )
+                )
+            responses = self.client.msearch(body=request).get("responses", [])
+            if len(responses) != len(batch):
+                raise RuntimeError(
+                    "OpenSearch returned an invalid tracer msearch response"
+                )
+            for (sentence_key, _), response in zip(
+                batch,
+                responses,
+                strict=True,
+            ):
+                classifications[sentence_key] = (
+                    self._classification_from_tracer_response(response)
+                )
+        return classifications
+
+    @staticmethod
+    def _classification_from_tracer_response(response: dict) -> dict:
+        """Combine every tracer result meeting the 70 percent cutoff."""
+
+        if "error" in response:
+            raise RuntimeError(
+                f"OpenSearch tracer search failed: {response['error']}"
+            )
+        minimum_similarity = TRACER_THRESHOLD / 100.0
+        qualifying_sources = [
+            hit.get("_source", {})
+            for hit in response.get("hits", {}).get("hits", [])
+            if ((2.0 * float(hit["_score"])) - 1.0) >= minimum_similarity
+        ]
+        return {
+            "isNonMatcher": any(
+                bool(source.get("isNonMatcher"))
+                for source in qualifying_sources
+            ),
+            "isFormLanguage": any(
+                bool(source.get("isFormLanguage"))
+                for source in qualifying_sources
+            ),
+            "isTracer": any(
+                not bool(source.get("isNonMatcher"))
+                and not bool(source.get("isFormLanguage"))
+                for source in qualifying_sources
+            ),
+        }
+
+    def catalog_records(
+        self,
+        sentence_keys: list,
+        analysis_group: str,
+    ) -> dict:
+        """Load eligible catalog metadata keyed by sentence key.
+
+        Occurrence documents do not contain sentence text, word count, or
+        classification flags. This method reads those values from the catalog
+        selected by the analysis group and leaves ineligible keys out.
+        """
+
+        records = self._raw_catalog_records(sentence_keys, analysis_group)
+        self._complete_catalog_metadata(records, analysis_group)
+        eligible_records = {}
+        for sentence_key, record in records.items():
+            if (
+                int(record.get("wordCount", 0)) > 4
+                and not bool(record.get("isNonMatcher", False))
+                and not bool(record.get("isTracer", False))
+                and not bool(record.get("isFormLanguage", False))
+            ):
+                public_record = {
+                    key: value
+                    for key, value in record.items()
+                    if not key.startswith("_")
+                }
+                eligible_records[sentence_key] = public_record
+        return eligible_records
 
     def _decode_binary_vector(self, encoded_vector: str) -> list:
         """Convert an OpenSearch binary vector into float values."""
@@ -392,65 +583,108 @@ class OpenSearchStore:
         self,
         bodies: list,
         analysis_group: str,
-        search_pipeline: str | None = None,
     ) -> list:
-        """Send many catalog searches in one OpenSearch request.
-
-        OpenSearch expects a pipeline for `_msearch` inside each search body.
-        The `_search?search_pipeline=name` URL form is not accepted by the
-        multi-search endpoint on every supported OpenSearch version.
-        """
+        """Send many independent catalog searches in one OpenSearch request."""
 
         catalog_alias = self.config.catalog_alias_for(analysis_group)
         request = []
         for body in bodies:
-            search_body = dict(body)
-            if search_pipeline:
-                search_body["search_pipeline"] = search_pipeline
-            request.extend(({"index": catalog_alias}, search_body))
+            request.extend(({"index": catalog_alias}, body))
         response = self.client.msearch(body=request)
         return response["responses"]
 
-    def hybrid_match_details(
+    def bm25_match_candidates(
         self,
         response: dict,
         source_key: str,
-        source_vector: list,
     ) -> dict:
-        """Read hybrid hits and keep hybrid and cosine scores separate.
+        """Return BM25 hits that meet the dynamic score cutoff.
 
-        ``_score`` is the normalized BM25/vector score created by the search
-        pipeline. It cannot be converted into cosine similarity, so this
-        method calculates cosine values from the stored target vector.
+        Input: a BM25 response whose maximum score is 40 and cutoff percentage
+        is 80. Output: hits scoring at least 32, keyed by sentenceKey.
+        """
+
+        return self.bm25_match_candidate_page(
+            response,
+            source_key,
+            None,
+            0,
+        )["candidates"]
+
+    def bm25_match_candidate_page(
+        self,
+        response: dict,
+        source_key: str,
+        maximum_score: float | None,
+        rank_offset: int,
+    ) -> dict:
+        """Read one BM25 page and return the cursor for the next page.
+
+        The maximum score from page one is reused on every later page so the
+        dynamic cutoff stays the same for the complete search.
         """
 
         if "error" in response:
             raise RuntimeError(
-                f"OpenSearch hybrid search failed: {response['error']}"
+                f"OpenSearch BM25 search failed: {response['error']}"
             )
-        matches = {}
-        for rank, hit in enumerate(response["hits"]["hits"], start=1):
+        hits = response.get("hits", {}).get("hits", [])
+        if not hits:
+            return {
+                "candidates": {},
+                "maximumScore": maximum_score,
+                "nextSearchAfter": None,
+                "nextRankOffset": rank_offset,
+            }
+
+        if maximum_score is None:
+            response_maximum = response.get("hits", {}).get("max_score")
+            maximum_score = float(
+                response_maximum
+                if response_maximum is not None
+                else hits[0]["_score"]
+            )
+        score_threshold = maximum_score * (
+            self.config.bm25_threshold_percentage / 100.0
+        )
+
+        candidates = {}
+        below_cutoff = False
+        for position, hit in enumerate(hits, start=1):
+            bm25_score = float(hit["_score"])
+            if bm25_score < score_threshold:
+                below_cutoff = True
+                break
             candidate = hit["_source"]
             candidate_key = str(candidate["sentenceKey"])
-            encoded_vectors = hit.get("fields", {}).get(VECTOR_FIELD)
-            if not encoded_vectors:
+            if candidate_key == source_key:
+                continue
+            sentence_content = candidate.get("sentenceContent")
+            if not isinstance(sentence_content, str):
                 raise RuntimeError(
-                    "OpenSearch hybrid search did not return a catalog vector"
+                    "OpenSearch BM25 search did not return sentenceContent"
                 )
-            target_vector = self._decode_binary_vector(encoded_vectors[0])
-            cosine_details = vector_match_details(
-                source_vector,
-                target_vector,
-            )
-            matches[candidate_key] = {
-                **cosine_details,
-                "hybridScore": round(float(hit["_score"]), 8),
-                "hybridRank": rank,
-                "matchType": (
-                    "exact" if candidate_key == source_key else "similar"
-                ),
+            candidates[candidate_key] = {
+                "sentenceContent": sentence_content,
+                "bm25Score": round(bm25_score, 8),
+                "bm25Rank": rank_offset + position,
+                "bm25MaxScore": round(maximum_score, 8),
+                "bm25ScoreThreshold": round(score_threshold, 8),
             }
-        return matches
+
+        next_search_after = None
+        if (
+            not below_cutoff
+            and len(hits) == self.config.bm25_candidate_size
+            and hits[-1].get("sort")
+        ):
+            next_search_after = hits[-1]["sort"]
+        return {
+            "candidates": candidates,
+            "maximumScore": maximum_score,
+            "nextSearchAfter": next_search_after,
+            "nextRankOffset": rank_offset + len(hits),
+        }
 
     def _eligible_occurrence_page(
         self,
