@@ -179,7 +179,10 @@ def test_matching_key_details_keep_raw_score_and_distance():
 
     assert details["key-a"]["key-a"]["matchType"] == "exact"
     assert details["key-a"]["key-c"]["matchPercentage"] == 92.0
-    assert details["key-a"]["key-c"]["openSearchScoreThreshold"] == 0.95
+    assert (
+        details["key-a"]["key-c"]["openSearchScoreThresholdPercentage"]
+        == 90
+    )
 
 
 def test_bm25_search_can_add_a_sklearn_cosine_match():
@@ -202,6 +205,7 @@ def test_bm25_search_can_add_a_sklearn_cosine_match():
 
     rescued = details["key-a"]["name-change-key"]
     assert rescued["matchPercentage"] == 81.82
+    assert rescued["sklearnCosineSimilarityScore"] == 0.8182
     assert rescued["sklearnCosineSimilarityPercentage"] == 81.82
 
 
@@ -225,5 +229,6 @@ def test_sklearn_score_replaces_a_lower_titan_score_for_the_same_key():
 
     match = details["key-a"]["key-c"]
     assert match["matchPercentage"] == 100.0
-    assert match["vectorMatchPercentage"] == 92.0
+    assert match["titanCosineSimilarityPercentage"] == 92.0
+    assert match["sklearnCosineSimilarityScore"] == 1.0
     assert match["sklearnCosineSimilarityPercentage"] == 100.0

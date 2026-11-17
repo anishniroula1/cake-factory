@@ -595,11 +595,10 @@ class OpenSearchStore:
                         "sentenceKey": candidate_key,
                         "sentenceContent": candidate["sentenceContent"],
                         "similarityPercentage": percentage,
-                        "openSearchScoreThreshold": minimum_opensearch_score(
-                            threshold
-                        ),
+                        "openSearchScoreThresholdPercentage": threshold,
                         "openSearchScore": float(hit["_score"]),
-                        "vectorMatchPercentage": percentage,
+                        "titanCosineSimilarityPercentage": percentage,
+                        "sklearnCosineSimilarityScore": None,
                         "sklearnCosineSimilarityPercentage": None,
                         "bm25MaximumScore": None,
                         "bm25HitScore": None,

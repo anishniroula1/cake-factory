@@ -15,14 +15,12 @@ class FakeSentenceSummaryService:
                     "matchPercentage": percentage,
                     "cosineDistance": round(1 - (percentage / 100), 8),
                     "openSearchScore": round((1 + percentage / 100) / 2, 8),
-                    "openSearchScoreThreshold": round(
-                        (1 + threshold / 100) / 2,
-                        8,
-                    ),
+                    "openSearchScoreThresholdPercentage": threshold,
                     "matchType": (
                         "exact" if source_key == target_key else "similar"
                     ),
-                    "vectorMatchPercentage": percentage,
+                    "titanCosineSimilarityPercentage": percentage,
+                    "sklearnCosineSimilarityScore": None,
                     "sklearnCosineSimilarityPercentage": None,
                     "bm25MaximumScore": None,
                     "bm25HitScore": None,

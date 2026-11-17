@@ -256,10 +256,9 @@ class SentenceSummaryService:
                     "matchPercentage": 100.0,
                     "cosineDistance": 0.0,
                     "openSearchScore": 1.0,
-                    "openSearchScoreThreshold": minimum_opensearch_score(
-                        threshold
-                    ),
-                    "vectorMatchPercentage": 100.0,
+                    "openSearchScoreThresholdPercentage": threshold,
+                    "titanCosineSimilarityPercentage": 100.0,
+                    "sklearnCosineSimilarityScore": None,
                     "sklearnCosineSimilarityPercentage": None,
                     "bm25MaximumScore": None,
                     "bm25HitScore": None,
@@ -308,10 +307,11 @@ class SentenceSummaryService:
                                     opensearch_score
                                 ),
                                 "openSearchScore": opensearch_score,
-                                "openSearchScoreThreshold": (
-                                    minimum_opensearch_score(threshold)
+                                "openSearchScoreThresholdPercentage": (
+                                    threshold
                                 ),
-                                "vectorMatchPercentage": percentage,
+                                "titanCosineSimilarityPercentage": percentage,
+                                "sklearnCosineSimilarityScore": None,
                                 "sklearnCosineSimilarityPercentage": None,
                                 "bm25MaximumScore": None,
                                 "bm25HitScore": None,
@@ -449,6 +449,10 @@ class SentenceSummaryService:
                 continue
 
             score_details = {
+                "sklearnCosineSimilarityScore": round(
+                    cosine_percentage_value / 100.0,
+                    8,
+                ),
                 "sklearnCosineSimilarityPercentage": (
                     cosine_percentage_value
                 ),
@@ -463,10 +467,8 @@ class SentenceSummaryService:
                         8,
                     ),
                     "openSearchScore": None,
-                    "openSearchScoreThreshold": minimum_opensearch_score(
-                        threshold
-                    ),
-                    "vectorMatchPercentage": None,
+                    "openSearchScoreThresholdPercentage": threshold,
+                    "titanCosineSimilarityPercentage": None,
                     **score_details,
                     "matchType": "similar",
                 }

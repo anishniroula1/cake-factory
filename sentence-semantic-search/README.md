@@ -178,9 +178,10 @@ highest-percentage-first ordering rule.
       "target": {"globalId": 60, "sentenceContent": "Similar sentence"},
       "matchType": "similar",
       "matchPercentage": 92.0,
-      "openSearchScoreThreshold": 0.95,
+      "openSearchScoreThresholdPercentage": 90,
       "openSearchScore": 0.87,
-      "vectorMatchPercentage": 74.0,
+      "titanCosineSimilarityPercentage": 74.0,
+      "sklearnCosineSimilarityScore": 0.92,
       "sklearnCosineSimilarityPercentage": 92.0,
       "bm25MaximumScore": 44.0,
       "bm25HitScore": 38.0

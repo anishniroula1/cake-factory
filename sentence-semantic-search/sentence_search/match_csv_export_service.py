@@ -26,9 +26,10 @@ CSV_FIELDS = [
     "target_sentence",
     "match_percentage",
     "distance",
-    "opensearch_score_threshold",
+    "opensearch_score_threshold_percentage",
     "opensearch_score",
-    "titan_vector_similarity_percentage",
+    "titan_cosine_similarity_percentage",
+    "sklearn_cosine_similarity_score",
     "sklearn_cosine_similarity_percentage",
     "bm25_maximum_score",
     "bm25_hit_score",
@@ -262,9 +263,10 @@ class MatchCsvExportService:
                 target_sentence TEXT,
                 match_percentage REAL,
                 distance REAL,
-                opensearch_score_threshold REAL,
+                opensearch_score_threshold_percentage REAL,
                 opensearch_score REAL,
-                titan_vector_similarity_percentage REAL,
+                titan_cosine_similarity_percentage REAL,
+                sklearn_cosine_similarity_score REAL,
                 sklearn_cosine_similarity_percentage REAL,
                 bm25_maximum_score REAL,
                 bm25_hit_score REAL,
@@ -392,12 +394,15 @@ class MatchCsvExportService:
             "target_sentence": target.get("sentenceContent", ""),
             "distance": relation["cosineDistance"],
             "match_percentage": relation["matchPercentage"],
-            "opensearch_score_threshold": relation[
-                "openSearchScoreThreshold"
+            "opensearch_score_threshold_percentage": relation[
+                "openSearchScoreThresholdPercentage"
             ],
             "opensearch_score": relation["openSearchScore"],
-            "titan_vector_similarity_percentage": relation.get(
-                "vectorMatchPercentage"
+            "titan_cosine_similarity_percentage": relation.get(
+                "titanCosineSimilarityPercentage"
+            ),
+            "sklearn_cosine_similarity_score": relation.get(
+                "sklearnCosineSimilarityScore"
             ),
             "sklearn_cosine_similarity_percentage": relation.get(
                 "sklearnCosineSimilarityPercentage"
