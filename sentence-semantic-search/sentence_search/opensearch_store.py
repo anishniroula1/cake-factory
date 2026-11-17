@@ -11,6 +11,7 @@ from sentence_search.logging import logger
 from sentence_search.open_search_client import OpenSearchClient
 from sentence_search.search_utils import (
     cosine_percentage,
+    cosine_similarity_score,
     minimum_opensearch_score,
 )
 from sentence_search.text import sentence_word_count
@@ -595,8 +596,11 @@ class OpenSearchStore:
                         "sentenceKey": candidate_key,
                         "sentenceContent": candidate["sentenceContent"],
                         "similarityPercentage": percentage,
-                        "openSearchScoreThresholdPercentage": threshold,
+                        "openSearchScoreThreshold": threshold,
                         "openSearchScore": float(hit["_score"]),
+                        "titanCosineSimilarityScore": (
+                            cosine_similarity_score(float(hit["_score"]))
+                        ),
                         "titanCosineSimilarityPercentage": percentage,
                         "sklearnCosineSimilarityScore": None,
                         "sklearnCosineSimilarityPercentage": None,

@@ -13,6 +13,7 @@ from sentence_search.logging import logger
 from sentence_search.search_utils import (
     cosine_distance,
     cosine_percentage,
+    cosine_similarity_score,
     decode_page_token,
     encode_page_token,
     minimum_opensearch_score,
@@ -256,7 +257,8 @@ class SentenceSummaryService:
                     "matchPercentage": 100.0,
                     "cosineDistance": 0.0,
                     "openSearchScore": 1.0,
-                    "openSearchScoreThresholdPercentage": threshold,
+                    "openSearchScoreThreshold": threshold,
+                    "titanCosineSimilarityScore": 1.0,
                     "titanCosineSimilarityPercentage": 100.0,
                     "sklearnCosineSimilarityScore": None,
                     "sklearnCosineSimilarityPercentage": None,
@@ -307,8 +309,9 @@ class SentenceSummaryService:
                                     opensearch_score
                                 ),
                                 "openSearchScore": opensearch_score,
-                                "openSearchScoreThresholdPercentage": (
-                                    threshold
+                                "openSearchScoreThreshold": threshold,
+                                "titanCosineSimilarityScore": (
+                                    cosine_similarity_score(opensearch_score)
                                 ),
                                 "titanCosineSimilarityPercentage": percentage,
                                 "sklearnCosineSimilarityScore": None,
@@ -467,7 +470,8 @@ class SentenceSummaryService:
                         8,
                     ),
                     "openSearchScore": None,
-                    "openSearchScoreThresholdPercentage": threshold,
+                    "openSearchScoreThreshold": threshold,
+                    "titanCosineSimilarityScore": None,
                     "titanCosineSimilarityPercentage": None,
                     **score_details,
                     "matchType": "similar",

@@ -192,10 +192,13 @@ class PaginatedSentenceKeySearchService:
                         "matchPercentage": candidate[
                             "similarityPercentage"
                         ],
-                        "openSearchScoreThresholdPercentage": candidate[
-                            "openSearchScoreThresholdPercentage"
+                        "openSearchScoreThreshold": candidate[
+                            "openSearchScoreThreshold"
                         ],
                         "openSearchScore": candidate["openSearchScore"],
+                        "titanCosineSimilarityScore": candidate[
+                            "titanCosineSimilarityScore"
+                        ],
                         "titanCosineSimilarityPercentage": candidate[
                             "titanCosineSimilarityPercentage"
                         ],

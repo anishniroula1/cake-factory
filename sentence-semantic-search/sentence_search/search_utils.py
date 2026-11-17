@@ -30,9 +30,22 @@ def cosine_percentage(opensearch_score: float) -> float:
 
     if opensearch_score <= 0:
         raise ValueError("opensearch_score must be greater than zero")
+    return round(max(0.0, cosine_similarity_score(opensearch_score)) * 100.0, 2)
+
+
+def cosine_similarity_score(opensearch_score: float) -> float:
+    """Convert an OpenSearch score into decimal cosine similarity.
+
+    Input:
+        opensearch_score=0.95
+    Output:
+        0.9
+    """
+
+    if opensearch_score <= 0:
+        raise ValueError("opensearch_score must be greater than zero")
     cosine_similarity = (2.0 * opensearch_score) - 1.0
-    cosine_similarity = max(-1.0, min(1.0, cosine_similarity))
-    return round(max(0.0, cosine_similarity) * 100.0, 2)
+    return round(max(-1.0, min(1.0, cosine_similarity)), 8)
 
 
 def cosine_distance(opensearch_score: float) -> float:
@@ -46,9 +59,7 @@ def cosine_distance(opensearch_score: float) -> float:
 
     if opensearch_score <= 0:
         raise ValueError("opensearch_score must be greater than zero")
-    cosine_similarity = (2.0 * opensearch_score) - 1.0
-    cosine_similarity = max(-1.0, min(1.0, cosine_similarity))
-    return round(1.0 - cosine_similarity, 8)
+    return round(1.0 - cosine_similarity_score(opensearch_score), 8)
 
 
 def encode_page_token(state: dict) -> str:

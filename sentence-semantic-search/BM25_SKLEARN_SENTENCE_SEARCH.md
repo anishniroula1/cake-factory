@@ -77,8 +77,9 @@ an internal source label:
 {
   "matchPercentage": 81.82,
   "cosineDistance": 0.1818,
-  "openSearchScoreThresholdPercentage": 80,
+  "openSearchScoreThreshold": 80,
   "openSearchScore": null,
+  "titanCosineSimilarityScore": null,
   "titanCosineSimilarityPercentage": null,
   "sklearnCosineSimilarityScore": 0.8182,
   "sklearnCosineSimilarityPercentage": 81.82,
@@ -103,6 +104,7 @@ percentage can be understood without `matchSource` or `selectedScoreSource`:
 ```json
 {
   "matchPercentage": 92.0,
+  "titanCosineSimilarityScore": 0.85,
   "titanCosineSimilarityPercentage": 85.0,
   "sklearnCosineSimilarityScore": 0.92,
   "sklearnCosineSimilarityPercentage": 92.0
@@ -128,10 +130,12 @@ Final match percentage:         92%
 
 - `matchPercentage` is the higher accepted cosine percentage used for final
   ranking.
-- `openSearchScoreThresholdPercentage` is the requested acceptance threshold,
-  shown as a percentage. For example, `80` means 80 percent.
+- `openSearchScoreThreshold` keeps its existing field name but is shown as the
+  requested percentage. For example, `80` means 80 percent.
 - `openSearchScore` is the raw decimal score returned by Titan/OpenSearch. It
   is empty for a BM25-only result.
+- `titanCosineSimilarityScore` converts the OpenSearch score into decimal
+  cosine similarity from `0.0` through `1.0`.
 - `titanCosineSimilarityPercentage` converts the raw Titan/OpenSearch score
   into the corresponding cosine similarity percentage.
 - `sklearnCosineSimilarityScore` is the raw scikit-learn cosine value from
