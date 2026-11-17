@@ -35,28 +35,22 @@ class FakeSummaryService:
                     "matchPercentage": 100.0,
                     "cosineDistance": 0.0,
                     "openSearchScore": 1.0,
+                    "openSearchScoreThreshold": 0.95,
                     "vectorMatchPercentage": 100.0,
-                    "sklearnCosinePercentage": None,
-                    "bm25Score": None,
-                    "bm25Rank": None,
-                    "bm25MaxScore": None,
-                    "bm25ScoreThreshold": None,
-                    "selectedScoreSource": "exact",
-                    "matchSource": "exact",
+                    "sklearnCosineSimilarityPercentage": None,
+                    "bm25MaximumScore": None,
+                    "bm25HitScore": None,
                     "matchType": "exact",
                 },
                 SIMILAR_KEY: {
                     "matchPercentage": 92.0,
                     "cosineDistance": 0.08,
                     "openSearchScore": 0.96,
+                    "openSearchScoreThreshold": 0.95,
                     "vectorMatchPercentage": 90.0,
-                    "sklearnCosinePercentage": 92.0,
-                    "bm25Score": 8.7,
-                    "bm25Rank": 2,
-                    "bm25MaxScore": 10.0,
-                    "bm25ScoreThreshold": 8.0,
-                    "selectedScoreSource": "sklearn_word_cosine",
-                    "matchSource": "vector_and_bm25_sklearn",
+                    "sklearnCosineSimilarityPercentage": 92.0,
+                    "bm25MaximumScore": 10.0,
+                    "bm25HitScore": 8.7,
                     "matchType": "similar",
                 },
             }
@@ -154,9 +148,9 @@ def test_application_export_contains_every_match_and_score_field():
     assert rows[1]["match_percentage"] == "92.0"
     assert rows[1]["distance"] == "0.08"
     assert rows[1]["opensearch_score"] == "0.96"
-    assert rows[1]["sklearn_cosine_percentage"] == "92.0"
-    assert rows[1]["bm25_score"] == "8.7"
-    assert rows[1]["match_source"] == "vector_and_bm25_sklearn"
+    assert rows[1]["sklearn_cosine_similarity_percentage"] == "92.0"
+    assert rows[1]["bm25_hit_score"] == "8.7"
+    assert rows[1]["opensearch_score_threshold"] == "0.95"
     assert rows[1]["source_global_id"] == "1"
     assert rows[1]["target_global_id"] == "3"
     assert opensearch.exclusions == [("101", None), ("101", None)]

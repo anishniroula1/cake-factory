@@ -54,7 +54,6 @@ Highest BM25 score:             44
 Dynamic BM25 cutoff:            35.2
 Scikit-learn cosine percentage: 92%
 Final match percentage:         92%
-Selected score source:          sklearn_word_cosine
 ```
 
 ## Score meanings
@@ -63,16 +62,20 @@ Selected score source:          sklearn_word_cosine
   ranking.
 - `vectorMatchPercentage` is the Titan cosine percentage when the vector
   search found the sentence.
-- `sklearnCosinePercentage` is lexical cosine similarity calculated from the
-  source and target sentence words.
+- `sklearnCosineSimilarityPercentage` is lexical cosine similarity calculated
+  from the source and target sentence words.
+- `openSearchScoreThreshold` is the raw OpenSearch score required by the
+  requested percentage. For example, a requested 90 percent threshold uses
+  an OpenSearch score threshold of 0.95.
 - `openSearchScore` is the raw Titan/OpenSearch cosine score. It is empty for a
   BM25-only result.
-- `bm25Score` is OpenSearch keyword relevance, not a percentage.
-- `bm25ScoreThreshold` is the dynamic cutoff for the source sentence.
-- `selectedScoreSource` is `exact`, `titan_vector`, or
-  `sklearn_word_cosine`.
-- `matchSource` shows whether the result came from `vector`, `bm25_sklearn`, or
-  `vector_and_bm25_sklearn`.
+- `bm25MaximumScore` is the highest BM25 score found for the source sentence.
+- `bm25HitScore` is the BM25 score of that individual target sentence. BM25
+  scores are relevance values, not percentages.
+
+The dynamic BM25 cutoff is still applied internally, but it is not returned as
+a result field. BM25 rank and internal match-source labels are also omitted
+because the component scores show the result more directly.
 
 ## Configuration
 

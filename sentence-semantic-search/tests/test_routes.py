@@ -29,7 +29,8 @@ def test_sentence_key_search_swagger_has_no_public_pagination():
     threshold = next(
         item for item in operation["parameters"] if item["name"] == "threshold"
     )
-    assert threshold["schema"]["default"] == 90
+    assert threshold["required"] is True
+    assert "default" not in threshold["schema"]
     assert threshold["schema"]["minimum"] == 1
 
 
@@ -39,7 +40,8 @@ def test_semantic_summary_swagger_accepts_any_threshold_percentage():
     ]["get"]
     parameters = {item["name"]: item for item in operation["parameters"]}
 
-    assert parameters["threshold"]["schema"]["default"] == 90
+    assert parameters["threshold"]["required"] is True
+    assert "default" not in parameters["threshold"]["schema"]
     assert parameters["threshold"]["schema"]["minimum"] == 1
     assert parameters["threshold"]["schema"]["maximum"] == 100
     assert parameters["pageSize"]["schema"]["maximum"] == 100
@@ -116,4 +118,5 @@ def test_csv_download_endpoints_take_analysis_group_and_threshold():
             item["name"]: item for item in paths[path]["get"]["parameters"]
         }
         assert set(parameters) == {identifier, "analysisGroup", "threshold"}
-        assert parameters["threshold"]["schema"]["default"] == 90
+        assert parameters["threshold"]["required"] is True
+        assert "default" not in parameters["threshold"]["schema"]

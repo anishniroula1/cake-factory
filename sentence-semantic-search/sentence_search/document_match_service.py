@@ -1,4 +1,5 @@
 from sentence_search.opensearch_store import OpenSearchStore
+from sentence_search.logging import logger
 from sentence_search.sentence_summary_service import SentenceSummaryService
 
 SOURCE_PAGE_SIZE = 1000  # Source document sentences read per internal page.
@@ -54,6 +55,11 @@ class DocumentMatchService:
             raise ValueError("threshold must be between 1 and 100")
 
         source_sentences = self._source_sentences(tsp_id, analysis_group)
+        logger.info(
+            "Document source sentences loaded: count=%s, analysis_group=%s.",
+            len(source_sentences),
+            analysis_group,
+        )
         if not source_sentences:
             raise ValueError(
                 "tspId has no eligible sentences for this analysisGroup"
@@ -114,6 +120,15 @@ class DocumentMatchService:
                 }
             )
 
+        total_match_count = sum(
+            counts["matchCount"] for counts in counts_by_document.values()
+        )
+        logger.info(
+            "Document matching completed: matching_document_count=%s, "
+            "relationship_count=%s.",
+            len(documents),
+            total_match_count,
+        )
         return {
             "tspId": tsp_id,
             "applicationId": source_application_id,
@@ -121,9 +136,7 @@ class DocumentMatchService:
             "thresholdPercentage": threshold,
             "countScope": "allSourceTargetSentencePairs",
             "totalMatchingDocuments": len(documents),
-            "totalMatchCount": sum(
-                counts["matchCount"] for counts in counts_by_document.values()
-            ),
+            "totalMatchCount": total_match_count,
             "returnedDocuments": len(documents),
             "documents": documents,
             "neuralSearchUsed": False,

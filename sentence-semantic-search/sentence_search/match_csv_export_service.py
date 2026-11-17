@@ -9,6 +9,7 @@ from sentence_search.opensearch_store import (
     MATCH_RESULT_BATCH_SIZE,
     OpenSearchStore,
 )
+from sentence_search.logging import logger
 from sentence_search.sentence_summary_service import SentenceSummaryService
 
 SOURCE_PAGE_SIZE = 1000
@@ -25,15 +26,12 @@ CSV_FIELDS = [
     "target_sentence",
     "match_percentage",
     "distance",
+    "opensearch_score_threshold",
     "opensearch_score",
-    "vector_match_percentage",
-    "sklearn_cosine_percentage",
-    "bm25_score",
-    "bm25_rank",
-    "bm25_max_score",
-    "bm25_score_threshold",
-    "selected_score_source",
-    "match_source",
+    "titan_vector_similarity_percentage",
+    "sklearn_cosine_similarity_percentage",
+    "bm25_maximum_score",
+    "bm25_hit_score",
     "match_type",
     "analysis_group",
     "requested_threshold",
@@ -75,17 +73,28 @@ class MatchCsvExportService:
             application_id,
             analysis_group,
         )
+        logger.info(
+            "CSV source sentences loaded: scope=application, count=%s, "
+            "analysis_group=%s.",
+            len(source_sentences),
+            analysis_group,
+        )
         if not source_sentences:
             raise ValueError(
                 "applicationId has no eligible sentences for this analysisGroup"
             )
-        return self._create_csv(
+        export = self._create_csv(
             source_sentences,
             analysis_group,
             threshold,
             f"application_id-{self._safe_file_value(application_id)}.csv",
             excluded_application_id=application_id,
         )
+        logger.info(
+            "CSV export completed: scope=application, match_count=%s.",
+            export.match_count,
+        )
+        return export
 
     def create_tsp_csv(
         self,
@@ -101,6 +110,12 @@ class MatchCsvExportService:
 
         self._validate_threshold(threshold)
         source_sentences = self._tsp_sentences(tsp_id, analysis_group)
+        logger.info(
+            "CSV source sentences loaded: scope=document, count=%s, "
+            "analysis_group=%s.",
+            len(source_sentences),
+            analysis_group,
+        )
         if not source_sentences:
             raise ValueError("tspId has no eligible sentences for this analysisGroup")
         source_application_ids = {
@@ -108,13 +123,18 @@ class MatchCsvExportService:
         }
         if len(source_application_ids) != 1:
             raise RuntimeError("tspId belongs to more than one application")
-        return self._create_csv(
+        export = self._create_csv(
             source_sentences,
             analysis_group,
             threshold,
             f"tsp_id-{self._safe_file_value(tsp_id)}.csv",
             excluded_tsp_id=tsp_id,
         )
+        logger.info(
+            "CSV export completed: scope=document, match_count=%s.",
+            export.match_count,
+        )
+        return export
 
     def _create_csv(
         self,
@@ -242,15 +262,12 @@ class MatchCsvExportService:
                 target_sentence TEXT,
                 match_percentage REAL,
                 distance REAL,
+                opensearch_score_threshold REAL,
                 opensearch_score REAL,
-                vector_match_percentage REAL,
-                sklearn_cosine_percentage REAL,
-                bm25_score REAL,
-                bm25_rank INTEGER,
-                bm25_max_score REAL,
-                bm25_score_threshold REAL,
-                selected_score_source TEXT,
-                match_source TEXT,
+                titan_vector_similarity_percentage REAL,
+                sklearn_cosine_similarity_percentage REAL,
+                bm25_maximum_score REAL,
+                bm25_hit_score REAL,
                 match_type TEXT,
                 analysis_group TEXT,
                 requested_threshold INTEGER
@@ -375,19 +392,18 @@ class MatchCsvExportService:
             "target_sentence": target.get("sentenceContent", ""),
             "distance": relation["cosineDistance"],
             "match_percentage": relation["matchPercentage"],
+            "opensearch_score_threshold": relation[
+                "openSearchScoreThreshold"
+            ],
             "opensearch_score": relation["openSearchScore"],
-            "vector_match_percentage": relation.get(
+            "titan_vector_similarity_percentage": relation.get(
                 "vectorMatchPercentage"
             ),
-            "sklearn_cosine_percentage": relation.get(
-                "sklearnCosinePercentage"
+            "sklearn_cosine_similarity_percentage": relation.get(
+                "sklearnCosineSimilarityPercentage"
             ),
-            "bm25_score": relation.get("bm25Score"),
-            "bm25_rank": relation.get("bm25Rank"),
-            "bm25_max_score": relation.get("bm25MaxScore"),
-            "bm25_score_threshold": relation.get("bm25ScoreThreshold"),
-            "selected_score_source": relation.get("selectedScoreSource"),
-            "match_source": relation.get("matchSource", "vector"),
+            "bm25_maximum_score": relation.get("bm25MaximumScore"),
+            "bm25_hit_score": relation.get("bm25HitScore"),
             "match_type": relation["matchType"],
             "analysis_group": analysis_group,
             "requested_threshold": threshold,

@@ -114,14 +114,12 @@ class FakeOpenSearchStore:
         response,
         source_key,
         maximum_score,
-        rank_offset,
     ):
         assert response == {"hits": {"hits": []}}
         return {
             "candidates": self.bm25_candidates.get(source_key, {}),
             "maximumScore": maximum_score,
             "nextSearchAfter": None,
-            "nextRankOffset": rank_offset,
         }
 
     @staticmethod
@@ -181,7 +179,7 @@ def test_matching_key_details_keep_raw_score_and_distance():
 
     assert details["key-a"]["key-a"]["matchType"] == "exact"
     assert details["key-a"]["key-c"]["matchPercentage"] == 92.0
-    assert details["key-a"]["key-c"]["matchSource"] == "vector"
+    assert details["key-a"]["key-c"]["openSearchScoreThreshold"] == 0.95
 
 
 def test_bm25_search_can_add_a_sklearn_cosine_match():
@@ -190,10 +188,8 @@ def test_bm25_search_can_add_a_sklearn_cosine_match():
         "key-a": {
             "name-change-key": {
                 "sentenceContent": "David submitted the form for approval",
-                "bm25Score": 9.0,
-                "bm25Rank": 2,
-                "bm25MaxScore": 10.0,
-                "bm25ScoreThreshold": 8.0,
+                "bm25HitScore": 9.0,
+                "bm25MaximumScore": 10.0,
             }
         }
     }
@@ -206,7 +202,7 @@ def test_bm25_search_can_add_a_sklearn_cosine_match():
 
     rescued = details["key-a"]["name-change-key"]
     assert rescued["matchPercentage"] == 81.82
-    assert rescued["matchSource"] == "bm25_sklearn"
+    assert rescued["sklearnCosineSimilarityPercentage"] == 81.82
 
 
 def test_sklearn_score_replaces_a_lower_titan_score_for_the_same_key():
@@ -215,10 +211,8 @@ def test_sklearn_score_replaces_a_lower_titan_score_for_the_same_key():
         "key-a": {
             "key-c": {
                 "sentenceContent": "John submitted the form for approval",
-                "bm25Score": 10.0,
-                "bm25Rank": 1,
-                "bm25MaxScore": 10.0,
-                "bm25ScoreThreshold": 8.0,
+                "bm25HitScore": 10.0,
+                "bm25MaximumScore": 10.0,
             }
         }
     }
@@ -232,4 +226,4 @@ def test_sklearn_score_replaces_a_lower_titan_score_for_the_same_key():
     match = details["key-a"]["key-c"]
     assert match["matchPercentage"] == 100.0
     assert match["vectorMatchPercentage"] == 92.0
-    assert match["selectedScoreSource"] == "sklearn_word_cosine"
+    assert match["sklearnCosineSimilarityPercentage"] == 100.0

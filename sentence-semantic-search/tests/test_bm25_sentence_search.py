@@ -65,7 +65,7 @@ def test_bm25_candidates_use_dynamic_percentage_of_max_score():
     candidates = store.bm25_match_candidates(response, "source")
 
     assert list(candidates) == ["kept"]
-    assert candidates["kept"]["bm25ScoreThreshold"] == 8.0
+    assert candidates["kept"]["bm25HitScore"] == 9.0
 
 
 def test_full_bm25_page_returns_a_cursor_instead_of_stopping_at_page_size():
@@ -101,7 +101,7 @@ def test_full_bm25_page_returns_a_cursor_instead_of_stopping_at_page_size():
         }
     }
 
-    page = store.bm25_match_candidate_page(response, "source", None, 0)
+    page = store.bm25_match_candidate_page(response, "source", None)
 
     assert page["nextSearchAfter"] == [9.0, "key-2"]
     assert list(page["candidates"]) == ["key-1", "key-2"]

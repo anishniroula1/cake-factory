@@ -1,4 +1,5 @@
 from sentence_search.opensearch_store import OpenSearchStore
+from sentence_search.logging import logger
 from sentence_search.sentence_summary_service import SentenceSummaryService
 
 SOURCE_PAGE_SIZE = 1_000  # Source application sentences read per internal page.
@@ -55,6 +56,12 @@ class ApplicationMatchService:
 
         source_sentences = self._source_sentences(
             application_id,
+            analysis_group,
+        )
+        logger.info(
+            "Application source sentences loaded: count=%s, "
+            "analysis_group=%s.",
+            len(source_sentences),
             analysis_group,
         )
         return self._compare_source_sentences(
@@ -128,15 +135,22 @@ class ApplicationMatchService:
                 }
             )
 
+        total_match_count = sum(
+            counts["matchCount"] for counts in counts_by_application.values()
+        )
+        logger.info(
+            "Application matching completed: matching_application_count=%s, "
+            "relationship_count=%s.",
+            total_applications,
+            total_match_count,
+        )
         return {
             "applicationId": application_id,
             "analysisGroup": analysis_group,
             "thresholdPercentage": threshold,
             "countScope": "allSourceTargetSentencePairs",
             "totalMatchingApplications": total_applications,
-            "totalMatchCount": sum(
-                counts["matchCount"] for counts in counts_by_application.values()
-            ),
+            "totalMatchCount": total_match_count,
             "returnedApplications": len(applications),
             "applications": applications,
             "neuralSearchUsed": False,

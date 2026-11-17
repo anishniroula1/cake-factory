@@ -100,6 +100,12 @@ class FakeOpenSearchStore:
             "sentenceKey": sentence_key,
             "sentenceContent": f"Sentence for {sentence_key[0]}",
             "similarityPercentage": percentage,
+            "openSearchScoreThreshold": 0.95,
+            "openSearchScore": round((1 + percentage / 100) / 2, 8),
+            "vectorMatchPercentage": percentage,
+            "sklearnCosineSimilarityPercentage": None,
+            "bm25MaximumScore": None,
+            "bm25HitScore": None,
             "matchType": match_type,
         }
 

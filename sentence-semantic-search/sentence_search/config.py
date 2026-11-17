@@ -5,7 +5,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-DEFAULT_MATCH_THRESHOLD = 90
 DEFAULT_BM25_CANDIDATE_SIZE = 1000
 DEFAULT_BM25_THRESHOLD_PERCENTAGE = 80
 

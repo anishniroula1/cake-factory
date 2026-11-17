@@ -9,8 +9,6 @@ from sentence_search.components import (
     paginated_sentence_key_search_service,
     sentence_key_search_service,
 )
-from sentence_search.config import DEFAULT_MATCH_THRESHOLD
-
 router = APIRouter()
 
 SENTENCE_KEY_QUERY = Query(
@@ -36,8 +34,8 @@ THRESHOLD_QUERY = Query(
 )
 def application_sentence_matches(
     applicationId: str,
+    threshold: Annotated[int, THRESHOLD_QUERY],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
-    threshold: Annotated[int, THRESHOLD_QUERY] = DEFAULT_MATCH_THRESHOLD,
 ):
     """Return all other applications ranked by matching sentence pairs."""
 
@@ -59,8 +57,8 @@ def application_sentence_matches(
 )
 def document_sentence_matches(
     tspId: str,
+    threshold: Annotated[int, THRESHOLD_QUERY],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
-    threshold: Annotated[int, THRESHOLD_QUERY] = DEFAULT_MATCH_THRESHOLD,
 ):
     """Return all TSP documents matching sentences from one source document."""
 
@@ -83,8 +81,8 @@ def document_sentence_matches(
 def sentence_key_semantic_search(
     applicationId: str,
     sentenceKey: Annotated[str, SENTENCE_KEY_QUERY],
+    threshold: Annotated[int, THRESHOLD_QUERY],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
-    threshold: Annotated[int, THRESHOLD_QUERY] = DEFAULT_MATCH_THRESHOLD,
 ):
     """Return every exact and similar sentence for one saved sentence key."""
 
@@ -108,8 +106,8 @@ def sentence_key_semantic_search(
 def paginated_sentence_key_semantic_search(
     applicationId: str,
     sentenceKey: Annotated[str, SENTENCE_KEY_QUERY],
+    threshold: Annotated[int, THRESHOLD_QUERY],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
-    threshold: Annotated[int, THRESHOLD_QUERY] = DEFAULT_MATCH_THRESHOLD,
     pageSize: Annotated[
         int,
         Query(

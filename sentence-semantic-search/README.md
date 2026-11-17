@@ -178,10 +178,12 @@ highest-percentage-first ordering rule.
       "target": {"globalId": 60, "sentenceContent": "Similar sentence"},
       "matchType": "similar",
       "matchPercentage": 92.0,
+      "openSearchScoreThreshold": 0.95,
+      "openSearchScore": 0.87,
       "vectorMatchPercentage": 74.0,
-      "sklearnCosinePercentage": 92.0,
-      "bm25Score": 38.0,
-      "selectedScoreSource": "sklearn_word_cosine"
+      "sklearnCosineSimilarityPercentage": 92.0,
+      "bm25MaximumScore": 44.0,
+      "bm25HitScore": 38.0
     }
   ]
 }
@@ -214,10 +216,11 @@ exports read every internal catalog and occurrence page.
 Each CSV row follows the same flat source-versus-target layout used by the SQL
 comparison report. It contains source and target application ID, TSP ID,
 global ID, local sentence ID, and sentence text. The remaining columns contain
-distance, match percentage, raw OpenSearch score, `exact` or `similar` match
-type, analysis group, and requested threshold. The export also includes the
-Titan vector percentage, scikit-learn cosine percentage, BM25 score, BM25
-rank, dynamic BM25 cutoff, selected score source, and match source.
+distance, match percentage, requested OpenSearch score threshold, actual
+OpenSearch hit score, `exact` or `similar` match type, analysis group, and the
+requested percentage threshold. The export also includes the Titan vector
+similarity percentage, scikit-learn cosine similarity percentage, highest BM25
+score for the source sentence, and BM25 score for the individual hit.
 
 Rows are ordered by `match_percentage` from highest to lowest. Ties use the
 lowest distance first, followed by source and target global ID. A temporary
@@ -284,8 +287,8 @@ Local AWS credentials may use the standard AWS variables
 When the application runs with a pod or instance role, those values can remain
 empty.
 
-Port 443, AWS service `es`, vector dimension 512, and the default 90 percent
-threshold are code constants because they do not vary for this application.
+Port 443, AWS service `es`, and vector dimension 512 are code constants. Every
+search request must provide its own `threshold` query parameter.
 
 ## Run
 

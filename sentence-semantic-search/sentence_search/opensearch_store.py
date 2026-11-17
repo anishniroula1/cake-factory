@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from opensearchpy import NotFoundError
 
 from sentence_search.config import Config
+from sentence_search.logging import logger
 from sentence_search.open_search_client import OpenSearchClient
 from sentence_search.search_utils import (
     cosine_percentage,
@@ -281,9 +282,18 @@ class OpenSearchStore:
                 updates[sentence_key] = update
 
         if classification_records:
+            logger.info(
+                "Tracer classification started for missing catalog metadata: "
+                "document_count=%s.",
+                len(classification_records),
+            )
             classifications = self._tracer_classifications(
                 classification_records,
                 analysis_group,
+            )
+            logger.info(
+                "Tracer classification completed: document_count=%s.",
+                len(classifications),
             )
             for sentence_key, classification in classifications.items():
                 updates.setdefault(sentence_key, {}).update(classification)
@@ -291,6 +301,20 @@ class OpenSearchStore:
         if not updates:
             return
 
+        word_count_update_count = sum(
+            "wordCount" in update for update in updates.values()
+        )
+        classification_update_count = sum(
+            any(field in update for field in CLASSIFICATION_FIELDS)
+            for update in updates.values()
+        )
+        logger.info(
+            "Catalog metadata bulk update started: document_count=%s, "
+            "word_count_updates=%s, classification_updates=%s.",
+            len(updates),
+            word_count_update_count,
+            classification_update_count,
+        )
         updated_at = datetime.now(UTC).isoformat()
         bulk_body = []
         for sentence_key, update in updates.items():
@@ -318,6 +342,10 @@ class OpenSearchStore:
 
         for sentence_key, update in updates.items():
             records[sentence_key].update(update)
+        logger.info(
+            "Catalog metadata bulk update completed: document_count=%s.",
+            len(updates),
+        )
 
     def _tracer_classifications(
         self,
@@ -567,6 +595,14 @@ class OpenSearchStore:
                         "sentenceKey": candidate_key,
                         "sentenceContent": candidate["sentenceContent"],
                         "similarityPercentage": percentage,
+                        "openSearchScoreThreshold": minimum_opensearch_score(
+                            threshold
+                        ),
+                        "openSearchScore": float(hit["_score"]),
+                        "vectorMatchPercentage": percentage,
+                        "sklearnCosineSimilarityPercentage": None,
+                        "bm25MaximumScore": None,
+                        "bm25HitScore": None,
                         "matchType": match_type,
                     }
                 )
@@ -608,7 +644,6 @@ class OpenSearchStore:
             response,
             source_key,
             None,
-            0,
         )["candidates"]
 
     def bm25_match_candidate_page(
@@ -616,7 +651,6 @@ class OpenSearchStore:
         response: dict,
         source_key: str,
         maximum_score: float | None,
-        rank_offset: int,
     ) -> dict:
         """Read one BM25 page and return the cursor for the next page.
 
@@ -634,7 +668,6 @@ class OpenSearchStore:
                 "candidates": {},
                 "maximumScore": maximum_score,
                 "nextSearchAfter": None,
-                "nextRankOffset": rank_offset,
             }
 
         if maximum_score is None:
@@ -650,7 +683,7 @@ class OpenSearchStore:
 
         candidates = {}
         below_cutoff = False
-        for position, hit in enumerate(hits, start=1):
+        for hit in hits:
             bm25_score = float(hit["_score"])
             if bm25_score < score_threshold:
                 below_cutoff = True
@@ -666,10 +699,8 @@ class OpenSearchStore:
                 )
             candidates[candidate_key] = {
                 "sentenceContent": sentence_content,
-                "bm25Score": round(bm25_score, 8),
-                "bm25Rank": rank_offset + position,
-                "bm25MaxScore": round(maximum_score, 8),
-                "bm25ScoreThreshold": round(score_threshold, 8),
+                "bm25HitScore": round(bm25_score, 8),
+                "bm25MaximumScore": round(maximum_score, 8),
             }
 
         next_search_after = None
@@ -683,7 +714,6 @@ class OpenSearchStore:
             "candidates": candidates,
             "maximumScore": maximum_score,
             "nextSearchAfter": next_search_after,
-            "nextRankOffset": rank_offset + len(hits),
         }
 
     def _eligible_occurrence_page(

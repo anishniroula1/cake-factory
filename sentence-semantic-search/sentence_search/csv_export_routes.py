@@ -7,8 +7,6 @@ from opensearchpy.exceptions import OpenSearchException
 from starlette.background import BackgroundTask
 
 from sentence_search.components import match_csv_export_service
-from sentence_search.config import DEFAULT_MATCH_THRESHOLD
-
 router = APIRouter()
 
 
@@ -37,8 +35,8 @@ def csv_response(export) -> FileResponse:
 )
 def tsp_match_csv(
     tspId: str,
+    threshold: Annotated[int, Query(ge=1, le=100)],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
-    threshold: Annotated[int, Query(ge=1, le=100)] = DEFAULT_MATCH_THRESHOLD,
 ):
     """Download every eligible sentence match for one TSP document."""
 
@@ -62,8 +60,8 @@ def tsp_match_csv(
 )
 def application_match_csv(
     applicationId: str,
+    threshold: Annotated[int, Query(ge=1, le=100)],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
-    threshold: Annotated[int, Query(ge=1, le=100)] = DEFAULT_MATCH_THRESHOLD,
 ):
     """Download every eligible sentence match for one application."""
 

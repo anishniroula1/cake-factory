@@ -9,11 +9,13 @@ from sentence_search.opensearch_store import (
     catalog_eligibility_filters,
     catalog_vector_query,
 )
+from sentence_search.logging import logger
 from sentence_search.search_utils import (
     cosine_distance,
     cosine_percentage,
     decode_page_token,
     encode_page_token,
+    minimum_opensearch_score,
 )
 from sentence_search.sentence_text_similarity import SentenceTextSimilarity
 
@@ -74,6 +76,11 @@ class SentenceSummaryService:
             total_sentences = int(result["totalSentences"] or 0)
 
         sentences = result["sentences"]
+        logger.info(
+            "Eligible source sentences loaded: count=%s, analysis_group=%s.",
+            len(sentences),
+            analysis_group,
+        )
         source_keys = sorted({sentence["sentenceKey"] for sentence in sentences})
         similar_keys_by_source = self._similar_keys_at_threshold(
             source_keys,
@@ -218,6 +225,13 @@ class SentenceSummaryService:
 
         if not source_keys:
             return {}
+        logger.info(
+            "Sentence matching started: unique_source_count=%s, "
+            "analysis_group=%s, threshold=%s%%.",
+            len(source_keys),
+            analysis_group,
+            threshold,
+        )
         catalog_records = self.opensearch.catalog_records(
             source_keys,
             analysis_group,
@@ -242,15 +256,14 @@ class SentenceSummaryService:
                     "matchPercentage": 100.0,
                     "cosineDistance": 0.0,
                     "openSearchScore": 1.0,
+                    "openSearchScoreThreshold": minimum_opensearch_score(
+                        threshold
+                    ),
                     "vectorMatchPercentage": 100.0,
-                    "sklearnCosinePercentage": None,
-                    "bm25Score": None,
-                    "bm25Rank": None,
-                    "bm25MaxScore": None,
-                    "bm25ScoreThreshold": None,
-                    "selectedScoreSource": "exact",
+                    "sklearnCosineSimilarityPercentage": None,
+                    "bm25MaximumScore": None,
+                    "bm25HitScore": None,
                     "matchType": "exact",
-                    "matchSource": "exact",
                 }
             }
             for key in source_keys
@@ -295,15 +308,14 @@ class SentenceSummaryService:
                                     opensearch_score
                                 ),
                                 "openSearchScore": opensearch_score,
+                                "openSearchScoreThreshold": (
+                                    minimum_opensearch_score(threshold)
+                                ),
                                 "vectorMatchPercentage": percentage,
-                                "sklearnCosinePercentage": None,
-                                "bm25Score": None,
-                                "bm25Rank": None,
-                                "bm25MaxScore": None,
-                                "bm25ScoreThreshold": None,
-                                "selectedScoreSource": "titan_vector",
+                                "sklearnCosineSimilarityPercentage": None,
+                                "bm25MaximumScore": None,
+                                "bm25HitScore": None,
                                 "matchType": "similar",
-                                "matchSource": "vector",
                             }
 
                     next_after_key = result.get("after_key")
@@ -316,12 +328,34 @@ class SentenceSummaryService:
                         )
             pending = next_pending
 
+        vector_relationship_count = sum(
+            len(source_matches) - 1
+            for source_matches in qualified.values()
+        )
+        logger.info(
+            "Titan vector search completed: unique_source_count=%s, "
+            "relationship_count=%s.",
+            len(source_keys),
+            vector_relationship_count,
+        )
+
         self._merge_bm25_text_matches(
             qualified,
             source_keys,
             catalog_records,
             analysis_group,
             threshold,
+        )
+
+        total_relationship_count = sum(
+            len(source_matches) - 1
+            for source_matches in qualified.values()
+        )
+        logger.info(
+            "BM25 and scikit-learn search completed: "
+            "unique_source_count=%s, total_relationship_count=%s.",
+            len(source_keys),
+            total_relationship_count,
         )
 
         return qualified
@@ -344,9 +378,7 @@ class SentenceSummaryService:
 
         # BM25 uses search_after so the configured candidate size is a page
         # size, not a cap on the complete result set.
-        pending = [
-            (source_key, None, None, 0) for source_key in source_keys
-        ]
+        pending = [(source_key, None, None) for source_key in source_keys]
         while pending:
             next_pending = []
             for offset in range(0, len(pending), MSEARCH_BATCH_SIZE):
@@ -357,7 +389,7 @@ class SentenceSummaryService:
                         catalog_records[source_key]["sentenceContent"],
                         search_after,
                     )
-                    for source_key, search_after, _, _ in batch
+                    for source_key, search_after, _ in batch
                 ]
                 responses = self.opensearch.multi_search_catalog(
                     bodies,
@@ -368,12 +400,11 @@ class SentenceSummaryService:
                         "OpenSearch returned an invalid BM25 msearch response"
                     )
                 for state, response in zip(batch, responses, strict=True):
-                    source_key, _, maximum_score, rank_offset = state
+                    source_key, _, maximum_score = state
                     page = self.opensearch.bm25_match_candidate_page(
                         response,
                         source_key,
                         maximum_score,
-                        rank_offset,
                     )
                     self._merge_bm25_candidate_page(
                         qualified[source_key],
@@ -387,7 +418,6 @@ class SentenceSummaryService:
                                 source_key,
                                 page["nextSearchAfter"],
                                 page["maximumScore"],
-                                page["nextRankOffset"],
                             )
                         )
             pending = next_pending
@@ -419,13 +449,11 @@ class SentenceSummaryService:
                 continue
 
             score_details = {
-                "sklearnCosinePercentage": cosine_percentage_value,
-                "bm25Score": bm25_details["bm25Score"],
-                "bm25Rank": bm25_details["bm25Rank"],
-                "bm25MaxScore": bm25_details["bm25MaxScore"],
-                "bm25ScoreThreshold": bm25_details[
-                    "bm25ScoreThreshold"
-                ],
+                "sklearnCosineSimilarityPercentage": (
+                    cosine_percentage_value
+                ),
+                "bm25MaximumScore": bm25_details["bm25MaximumScore"],
+                "bm25HitScore": bm25_details["bm25HitScore"],
             }
             if existing is None:
                 qualified_matches[target_key] = {
@@ -435,23 +463,22 @@ class SentenceSummaryService:
                         8,
                     ),
                     "openSearchScore": None,
+                    "openSearchScoreThreshold": minimum_opensearch_score(
+                        threshold
+                    ),
                     "vectorMatchPercentage": None,
                     **score_details,
-                    "selectedScoreSource": "sklearn_word_cosine",
                     "matchType": "similar",
-                    "matchSource": "bm25_sklearn",
                 }
                 continue
 
             existing.update(score_details)
-            existing["matchSource"] = "vector_and_bm25_sklearn"
             if cosine_percentage_value > existing["matchPercentage"]:
                 existing["matchPercentage"] = cosine_percentage_value
                 existing["cosineDistance"] = round(
                     1.0 - (cosine_percentage_value / 100.0),
                     8,
                 )
-                existing["selectedScoreSource"] = "sklearn_word_cosine"
 
     def _catalog_search_body(
         self,

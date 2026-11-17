@@ -87,13 +87,17 @@ class FakeSentenceSummaryService:
                     "matchPercentage": percentage,
                     "cosineDistance": round(1 - percentage / 100, 8),
                     "openSearchScore": round((1 + percentage / 100) / 2, 8),
+                    "openSearchScoreThreshold": round(
+                        (1 + threshold / 100) / 2,
+                        8,
+                    ),
                     "vectorMatchPercentage": percentage,
-                    "sklearnCosinePercentage": None,
-                    "selectedScoreSource": "titan_vector",
+                    "sklearnCosineSimilarityPercentage": None,
+                    "bm25MaximumScore": None,
+                    "bm25HitScore": None,
                     "matchType": (
                         "exact" if key == SOURCE_KEY else "similar"
                     ),
-                    "matchSource": "vector",
                 }
                 for key, percentage in percentages.items()
                 if percentage >= threshold

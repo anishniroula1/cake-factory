@@ -1,5 +1,6 @@
 import re
 
+from sentence_search.logging import logger
 from sentence_search.opensearch_store import OpenSearchStore
 from sentence_search.sentence_summary_service import SentenceSummaryService
 
@@ -62,6 +63,13 @@ class SentenceKeySearchService:
         matches.sort(key=occurrence_match_sort_key)
         exact_count = sum(match["matchType"] == "exact" for match in matches)
         similar_count = len(matches) - exact_count
+        logger.info(
+            "Sentence-key matching completed: exact_count=%s, "
+            "similar_count=%s, total_count=%s.",
+            exact_count,
+            similar_count,
+            len(matches),
+        )
 
         return {
             "applicationId": application_id,
