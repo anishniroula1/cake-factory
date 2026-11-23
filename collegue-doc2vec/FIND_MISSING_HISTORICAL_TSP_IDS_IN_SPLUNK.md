@@ -119,6 +119,89 @@ index=<SPLUNK_INDEX> service="doc2vec_completed.opensearch"
 | table tsp_id
 ```
 
+## Compare sentences_vector records with indexed occurrences
+
+Each successfully completed historical document writes this log:
+
+```text
+Historical document indexing completed. Source count: 120. Indexed count: 120.
+```
+
+`Source count` is the number of document sentences found in
+`tsp.sentences_vector`. `Indexed count` is the number processed after the
+sentence-occurrence writes succeeded.
+
+### Find documents whose sentence counts differ
+
+```spl
+index=<SPLUNK_INDEX> service="doc2vec_completed.opensearch"
+"Historical document indexing completed. Source count:"
+| rex field=_raw "tsp_id[=:]\s*(?<tsp_id>\d+)"
+| rex field=_raw "Source count:\s*(?<sentences_vector_count>\d+)\.\s*Indexed count:\s*(?<occurrence_indexed_count>\d+)"
+| where isnotnull(tsp_id)
+| eval sentences_vector_count=tonumber(sentences_vector_count)
+| eval occurrence_indexed_count=tonumber(occurrence_indexed_count)
+| stats
+    latest(sentences_vector_count) AS sentences_vector_count
+    latest(occurrence_indexed_count) AS occurrence_indexed_count
+    latest(_time) AS completed_at
+    BY tsp_id
+| eval missing_sentence_count=sentences_vector_count-occurrence_indexed_count
+| where missing_sentence_count!=0
+| convert ctime(completed_at)
+| sort 0 -missing_sentence_count
+| table tsp_id sentences_vector_count occurrence_indexed_count missing_sentence_count completed_at
+```
+
+### Return only mismatched tsp_id values for resending
+
+```spl
+index=<SPLUNK_INDEX> service="doc2vec_completed.opensearch"
+"Historical document indexing completed. Source count:"
+| rex field=_raw "tsp_id[=:]\s*(?<tsp_id>\d+)"
+| rex field=_raw "Source count:\s*(?<sentences_vector_count>\d+)\.\s*Indexed count:\s*(?<occurrence_indexed_count>\d+)"
+| where isnotnull(tsp_id)
+| stats
+    latest(sentences_vector_count) AS sentences_vector_count
+    latest(occurrence_indexed_count) AS occurrence_indexed_count
+    BY tsp_id
+| where tonumber(sentences_vector_count)!=tonumber(occurrence_indexed_count)
+| sort 0 tsp_id
+| table tsp_id
+```
+
+### Calculate totals for every completed document
+
+The first `stats` keeps only the latest completed attempt for each `tsp_id`.
+This prevents a successful retry from being counted twice.
+
+```spl
+index=<SPLUNK_INDEX> service="doc2vec_completed.opensearch"
+"Historical document indexing completed. Source count:"
+| rex field=_raw "tsp_id[=:]\s*(?<tsp_id>\d+)"
+| rex field=_raw "Source count:\s*(?<sentences_vector_count>\d+)\.\s*Indexed count:\s*(?<occurrence_indexed_count>\d+)"
+| where isnotnull(tsp_id)
+| stats
+    latest(sentences_vector_count) AS sentences_vector_count
+    latest(occurrence_indexed_count) AS occurrence_indexed_count
+    BY tsp_id
+| stats
+    count AS completed_tsp_id_count
+    sum(sentences_vector_count) AS total_sentences_vector_records
+    sum(occurrence_indexed_count) AS total_occurrences_indexed
+| eval difference=total_sentences_vector_records-total_occurrences_indexed
+```
+
+### Example total output
+
+| completed_tsp_id_count | total_sentences_vector_records | total_occurrences_indexed | difference |
+|---:|---:|---:|---:|
+| 6534000 | 98500000 | 98450000 | 50000 |
+
+These queries cover only documents that reached the completion log. Run them
+with the earlier started-but-not-completed query to find documents that stopped
+before their source and indexed counts were logged.
+
 ## Important checks
 
 1. Use the complete historical-ingestion time range. Include extra time after
