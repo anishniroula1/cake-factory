@@ -23,9 +23,11 @@ def required_environment(monkeypatch):
     monkeypatch.setenv("AWS_LOCAL_ENDPOINT_URL", "http://localhost:4566")
     monkeypatch.setenv("AWS_RECEIVE_SQS_ENDPOINT", "source.fifo")
     monkeypatch.setenv("AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT", "next.fifo")
-    # These old environment values must not override the service constants.
+    # Thresholds are environment-backed so they can be tuned without a build.
     monkeypatch.setenv("OPENSEARCH_OCCURRENCE_ALIAS", "ignored-occurrence")
-    monkeypatch.setenv("MATCH_THRESHOLD", "10")
+    monkeypatch.setenv("MATCH_THRESHOLD", "76")
+    monkeypatch.setenv("BM25_THRESHOLD_PERCENTAGE", "80")
+    monkeypatch.setenv("SKLEARN_COSINE_THRESHOLD", "60")
     monkeypatch.setattr("similarity_completed.opensearch.config.VaultSecrets", Secrets)
 
 
@@ -34,11 +36,22 @@ def test_config_reads_vault_and_environment_values(monkeypatch):
 
     config = Config.from_environment()
 
-    assert (config.environment, config.opensearch_host, config.receive_sqs_endpoint, config.send_sqs_endpoint) == (
+    assert (
+        config.environment,
+        config.opensearch_host,
+        config.receive_sqs_endpoint,
+        config.send_sqs_endpoint,
+        config.match_threshold,
+        config.bm25_threshold_percentage,
+        config.sklearn_cosine_threshold,
+    ) == (
         "local",
         "search.example.com",
         "source.fifo",
         "next.fifo",
+        76,
+        80,
+        60,
     )
 
     invalid_values = [
@@ -52,6 +65,7 @@ def test_config_reads_vault_and_environment_values(monkeypatch):
         replace(config, opensearch_host=""),
         replace(config, receive_sqs_endpoint=""),
         replace(config, send_sqs_endpoint=""),
+        replace(config, sklearn_cosine_threshold=0),
     ]
     for invalid in invalid_values:
         with pytest.raises(ValueError):
@@ -67,3 +81,11 @@ def test_opensearch_host_accepts_https_or_a_bare_hostname():
 
     with pytest.raises(ValueError):
         _aws_hostname("http://search.example.com")
+
+
+def test_threshold_environment_value_must_be_a_whole_number(monkeypatch):
+    required_environment(monkeypatch)
+    monkeypatch.setenv("MATCH_THRESHOLD", "not-a-number")
+
+    with pytest.raises(ValueError, match="MATCH_THRESHOLD must be a whole number"):
+        Config.from_environment()

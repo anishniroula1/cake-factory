@@ -12,9 +12,9 @@ SENTENCE_OCCURRENCE_ALIAS = "sentence_occurrences"
 ASYLEE_CATALOG_ALIAS = "sentence_semantic_catalog_asylee"
 REFUGEE_CATALOG_ALIAS = "sentence_semantic_catalog_refugee"
 OPENSEARCH_TERMS_BATCH_SIZE = 1000  # Keys or hits handled per OpenSearch page.
+BM25_CANDIDATE_PAGE_SIZE = 1000  # BM25 candidates read per OpenSearch page.
 VECTOR_DIMENSION = 512
 VECTOR_FIELD = "sentenceContentVector"
-MATCH_THRESHOLD = 76  # Minimum sentence-catalog similarity percentage.
 MINIMUM_MATCH_WORD_COUNT = 5  # Shorter sentences do not create sentence matches.
 IVF_NPROBES = 64  # IVF clusters searched by each sentence-catalog query.
 

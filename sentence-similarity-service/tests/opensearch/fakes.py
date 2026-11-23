@@ -87,6 +87,7 @@ class OpenSearchResponseRouter:
         tracer_result=None,
         missing_catalog_keys=None,
         occurrence_counts=None,
+        bm25_hits=None,
     ):
         self.source_key = source_key
         self.saved_classification = saved_classification or {
@@ -99,6 +100,7 @@ class OpenSearchResponseRouter:
         self.saved_classifications = []
         self.semantic_search_count = 0
         self.occurrence_counts = list(occurrence_counts or [1])
+        self.bm25_hits = bm25_hits or []
 
     def count(self, **values):
         """Return each configured occurrence-readiness count in order."""
@@ -118,6 +120,8 @@ class OpenSearchResponseRouter:
         if "knn" in query:
             self.semantic_search_count += 1
             return self._catalog_matches()
+        if index.startswith("catalog-") and "bool" in query:
+            return self._bm25_matches()
         if index == "tracer":
             return self._tracer_matches()
         if index == "occurrence":
@@ -179,6 +183,18 @@ class OpenSearchResponseRouter:
             }
         }
 
+    def _bm25_matches(self):
+        return {
+            "hits": {
+                "max_score": (
+                    float(self.bm25_hits[0]["_score"])
+                    if self.bm25_hits
+                    else None
+                ),
+                "hits": self.bm25_hits,
+            }
+        }
+
     def _occurrences(self, body):
         sentence_keys = next(
             item["terms"]["sentenceKey"] for item in body["query"]["bool"]["filter"] if "terms" in item
@@ -194,7 +210,13 @@ class OpenSearchResponseRouter:
 
 
 def opensearch_mock(
-    source_key, *, saved_classification=None, tracer_result=None, missing_catalog_keys=None, occurrence_counts=None
+    source_key,
+    *,
+    saved_classification=None,
+    tracer_result=None,
+    missing_catalog_keys=None,
+    occurrence_counts=None,
+    bm25_hits=None,
 ):
     """Mock only the OpenSearch client; production stores still run."""
 
@@ -204,6 +226,7 @@ def opensearch_mock(
         tracer_result=tracer_result,
         missing_catalog_keys=missing_catalog_keys,
         occurrence_counts=occurrence_counts,
+        bm25_hits=bm25_hits,
     )
     client = create_autospec(OpenSearch, instance=True)
     client.count.side_effect = router.count

@@ -36,6 +36,7 @@ CSV_FIELDS = [
     "match_type",
     "analysis_group",
     "requested_threshold",
+    "requested_sklearn_threshold",
 ]
 
 
@@ -62,6 +63,7 @@ class MatchCsvExportService:
         application_id: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> MatchCsvExport:
         """Export every eligible match for one application.
 
@@ -70,6 +72,10 @@ class MatchCsvExportService:
         """
 
         self._validate_threshold(threshold)
+        sklearn_threshold = self._resolved_sklearn_threshold(
+            threshold,
+            sklearn_threshold,
+        )
         source_sentences = self._application_sentences(
             application_id,
             analysis_group,
@@ -88,6 +94,7 @@ class MatchCsvExportService:
             source_sentences,
             analysis_group,
             threshold,
+            sklearn_threshold,
             f"application_id-{self._safe_file_value(application_id)}.csv",
             excluded_application_id=application_id,
         )
@@ -102,6 +109,7 @@ class MatchCsvExportService:
         tsp_id: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> MatchCsvExport:
         """Export every eligible match for one TSP document.
 
@@ -110,6 +118,10 @@ class MatchCsvExportService:
         """
 
         self._validate_threshold(threshold)
+        sklearn_threshold = self._resolved_sklearn_threshold(
+            threshold,
+            sklearn_threshold,
+        )
         source_sentences = self._tsp_sentences(tsp_id, analysis_group)
         logger.info(
             "CSV source sentences loaded: scope=document, count=%s, "
@@ -128,6 +140,7 @@ class MatchCsvExportService:
             source_sentences,
             analysis_group,
             threshold,
+            sklearn_threshold,
             f"tsp_id-{self._safe_file_value(tsp_id)}.csv",
             excluded_tsp_id=tsp_id,
         )
@@ -142,6 +155,7 @@ class MatchCsvExportService:
         source_sentences: list,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int,
         file_name: str,
         excluded_application_id: str | None = None,
         excluded_tsp_id: str | None = None,
@@ -153,6 +167,7 @@ class MatchCsvExportService:
             sorted(source_sentences_by_key),
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         relations_by_target = self._relations_by_target(match_details)
 
@@ -168,6 +183,7 @@ class MatchCsvExportService:
                         relations_by_target,
                         analysis_group,
                         threshold,
+                        sklearn_threshold,
                         excluded_application_id,
                         excluded_tsp_id,
                     )
@@ -200,6 +216,7 @@ class MatchCsvExportService:
         relations_by_target: dict,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int,
         excluded_application_id: str | None,
         excluded_tsp_id: str | None,
     ) -> int:
@@ -235,6 +252,7 @@ class MatchCsvExportService:
                                 relation,
                                 analysis_group,
                                 threshold,
+                                sklearn_threshold,
                             )
                         )
                         match_count += 1
@@ -272,7 +290,8 @@ class MatchCsvExportService:
                 bm25_hit_score REAL,
                 match_type TEXT,
                 analysis_group TEXT,
-                requested_threshold INTEGER
+                requested_threshold INTEGER,
+                requested_sklearn_threshold INTEGER
             )
             """
         )
@@ -378,6 +397,7 @@ class MatchCsvExportService:
         relation: dict,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int,
     ) -> dict:
         """Create one CSV row for one source and target sentence pair."""
 
@@ -412,6 +432,7 @@ class MatchCsvExportService:
             "match_type": relation["matchType"],
             "analysis_group": analysis_group,
             "requested_threshold": threshold,
+            "requested_sklearn_threshold": sklearn_threshold,
         }
 
     @staticmethod
@@ -420,6 +441,20 @@ class MatchCsvExportService:
 
         if not 1 <= threshold <= 100:
             raise ValueError("threshold must be between 1 and 100")
+
+    @staticmethod
+    def _resolved_sklearn_threshold(
+        threshold: int,
+        sklearn_threshold: int | None,
+    ) -> int:
+        """Return and validate the independent scikit-learn threshold."""
+
+        resolved_threshold = (
+            threshold if sklearn_threshold is None else sklearn_threshold
+        )
+        if not 1 <= resolved_threshold <= 100:
+            raise ValueError("sklearnThreshold must be between 1 and 100")
+        return resolved_threshold
 
     @staticmethod
     def _safe_file_value(value: str) -> str:

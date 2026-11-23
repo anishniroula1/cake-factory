@@ -60,7 +60,7 @@ independent candidate searches against the selected sentence catalog:
   Faiss IVF SQ16 vector field.
 - BM25 finds sentences with strong word overlap.
 
-The Titan vector search keeps the requested threshold as its radial k-NN
+The Titan vector search keeps the requested `threshold` as its radial k-NN
 `min_score` and reads every composite result page. BM25 separately requires 80
 percent of the source terms and keeps
 only results scoring at least 80 percent of the highest BM25 score returned for
@@ -72,10 +72,10 @@ Each retained BM25 sentence is compared with the source sentence using a
 512-feature scikit-learn `HashingVectorizer` containing binary words and
 adjacent-word pairs, followed by cosine similarity.
 A BM25-only sentence is added only when this cosine percentage meets the
-requested API threshold. If Titan and BM25 both find the same sentence key,
-the higher Titan or scikit-learn cosine percentage becomes `matchPercentage`.
-The response keeps the component scores so the selected result can be
-explained.
+requested `sklearnThreshold`. If Titan and BM25 both find the same sentence
+key, the higher accepted Titan or scikit-learn cosine percentage becomes
+`matchPercentage`. The response keeps the component scores and both requested
+thresholds so the selected result can be explained.
 
 The paginated sentence-key endpoint keeps its existing vector-only composite
 pagination. See
@@ -123,6 +123,7 @@ GET /applications/{applicationId}/sentences/semantic-search
     ?sentenceKey=<64-character SHA-256 key>
     &analysisGroup=Asylee
     &threshold=90
+    &sklearnThreshold=60
 ```
 
 This returns all eligible exact and semantic matches for one saved sentence
@@ -150,6 +151,7 @@ matches were found for those sentences:
 GET /applications/{applicationId}/sentences/semantic-summary
     ?analysisGroup=Asylee
     &threshold=90
+    &sklearnThreshold=60
     &pageSize=100
     &nextToken=<token>
 ```
@@ -160,6 +162,7 @@ The complete summary endpoint walks every source page:
 GET /applications/{applicationId}/sentences/semantic-summary-all
     ?analysisGroup=Asylee
     &threshold=90
+    &sklearnThreshold=60
 ```
 
 The application comparison endpoint ranks every other application by its
@@ -170,6 +173,7 @@ token:
 GET /applications/{applicationId}/sentences/application-matches
     ?analysisGroup=Asylee
     &threshold=90
+    &sklearnThreshold=60
 ```
 
 ## Search by TSP ID
@@ -181,6 +185,7 @@ other TSP documents that match them:
 GET /documents/{tspId}/sentences/document-matches
     ?analysisGroup=Asylee
     &threshold=90
+    &sklearnThreshold=60
 ```
 
 The document endpoint excludes only the source `tspId`. Another document from
@@ -235,10 +240,12 @@ These endpoints generate complete CSV downloads without public pagination:
 GET /documents/{tspId}/sentences/matches.csv
     ?analysisGroup=Asylee
     &threshold=90
+    &sklearnThreshold=60
 
 GET /applications/{applicationId}/sentences/matches.csv
     ?analysisGroup=Asylee
     &threshold=90
+    &sklearnThreshold=60
 ```
 
 The downloaded files are named `tsp_id-<value>.csv` and
@@ -255,10 +262,11 @@ Each CSV row follows the same flat source-versus-target layout used by the SQL
 comparison report. It contains source and target application ID, TSP ID,
 global ID, local sentence ID, and sentence text. The remaining columns contain
 distance, match percentage, actual OpenSearch hit score, `exact` or `similar`
-match type, analysis group, and the requested percentage threshold. The export
-also includes Titan and scikit-learn cosine similarity as both decimal scores
-and percentages, the highest BM25 score for the source sentence, and the BM25
-score for the individual hit.
+match type, analysis group, `requested_threshold` for Titan, and
+`requested_sklearn_threshold` for scikit-learn. The export also includes Titan
+and scikit-learn cosine similarity as both decimal scores and percentages, the
+highest BM25 score for the source sentence, and the BM25 score for the
+individual hit.
 
 Rows are ordered by `match_percentage` from highest to lowest. Ties use the
 lowest distance first, followed by source and target global ID. A temporary
@@ -326,8 +334,10 @@ Local AWS credentials may use the standard AWS variables
 When the application runs with a pod or instance role, those values can remain
 empty.
 
-Port 443, AWS service `es`, and vector dimension 512 are code constants. Every
-search request must provide its own `threshold` query parameter.
+Port 443, AWS service `es`, and vector dimension 512 are code constants. Search
+requests that combine Titan and BM25 must provide `threshold` for Titan and
+`sklearnThreshold` for scikit-learn. The paginated sentence-key endpoint is
+vector-only, so it requires only `threshold`.
 `OPENSEARCH_SEMANTIC_MODEL_ID` is required only by the direct two-sentence
 comparison endpoint. It must contain the deployed OpenSearch ML model ID, not
 the Bedrock foundation-model name.

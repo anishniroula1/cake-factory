@@ -26,9 +26,10 @@ For each SQS message, the service:
    Progress logs group the submitted work into 30-sentence ranges and show the
    starting and ending `global_id`. A failed worker logs its exact source
    `global_id` without logging sentence content.
-8. Searches the sentence catalog for every exact and semantic key at or above
-   76%. The catalog query also excludes short, tracer, non-matcher, and
-   form-language target keys.
+8. Searches the sentence catalog through two matching paths. Titan vector
+   search accepts semantic matches at or above 76%. BM25 finds sentences with
+   at least 80% word overlap, and scikit-learn accepts those candidates when
+   their text cosine similarity is at least 60%.
 9. Expands those keys through `sentence_occurrences` and excludes occurrences
     from the source application.
 10. Saves the remaining relationships in both directions in `tsp.titan_matches`.
@@ -75,11 +76,34 @@ Eligible sentences are searched in one of these catalogs alais:
 - `sentence_semantic_catalog_asylee`
 - `sentence_semantic_catalog_refugee`
 
-The semantic search uses the 512-dimension Titan vector, a 76% threshold, and
-`nprobes=64`. It searches only catalog targets whose word count is at least five
-and whose three classification flags are false. Every matching sentence key is expanded through
-`sentence_occurrences`. The occurrence search stays inside the analysis group
-and excludes the source `applicationId`.
+The service searches the catalog in two ways:
+
+- Titan vector search uses the 512-dimension embedding, a 76% threshold, and
+  `nprobes=64`.
+- BM25 requires 80% of the source terms. It keeps candidates scoring at least
+  80% of the best BM25 score and compares their text with a 512-feature
+  scikit-learn `HashingVectorizer`. A scikit-learn cosine result of 60% or more
+  is accepted.
+
+A target found by either path continues to occurrence expansion. If both paths
+find the same sentence key, the higher similarity is used. The stored distance
+is `1 - cosine similarity`, so a 60% scikit-learn match is stored as distance
+`0.40`.
+
+Both searches use only catalog targets whose word count is at least five and
+whose three classification flags are false. Every accepted sentence key is
+expanded through `sentence_occurrences`. The occurrence search stays inside
+the analysis group and excludes the source `applicationId`.
+
+The matching percentages are environment-backed and use these defaults:
+
+```text
+MATCH_THRESHOLD=76
+BM25_THRESHOLD_PERCENTAGE=80
+SKLEARN_COSINE_THRESHOLD=60
+```
+
+Each value must be a whole-number percentage between 1 and 100.
 
 ## Titan match buckets
 

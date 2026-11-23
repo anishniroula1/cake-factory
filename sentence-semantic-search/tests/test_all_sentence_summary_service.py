@@ -12,10 +12,12 @@ class FakePageSummary:
         threshold,
         page_size,
         next_token,
+        sklearn_threshold=None,
     ):
         assert application_id == "A1"
         assert analysis_group == "Asylee"
         assert threshold == 90
+        assert sklearn_threshold == 90
         assert page_size == 100
         self.tokens.append(next_token)
         if next_token is None:

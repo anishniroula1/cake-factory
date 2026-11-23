@@ -44,6 +44,7 @@ class DocumentMatchService:
         tsp_id: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> dict:
         """Rank target documents matching sentences from one source document.
 
@@ -53,6 +54,9 @@ class DocumentMatchService:
 
         if not 1 <= threshold <= 100:
             raise ValueError("threshold must be between 1 and 100")
+        sklearn_threshold = threshold if sklearn_threshold is None else sklearn_threshold
+        if not 1 <= sklearn_threshold <= 100:
+            raise ValueError("sklearnThreshold must be between 1 and 100")
 
         source_sentences = self._source_sentences(tsp_id, analysis_group)
         logger.info(
@@ -78,6 +82,7 @@ class DocumentMatchService:
             source_keys,
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         relations_by_target = self._relations_by_target(details_by_source)
 
@@ -134,6 +139,7 @@ class DocumentMatchService:
             "applicationId": source_application_id,
             "analysisGroup": analysis_group,
             "thresholdPercentage": threshold,
+            "sklearnThresholdPercentage": sklearn_threshold,
             "countScope": "allSourceTargetSentencePairs",
             "totalMatchingDocuments": len(documents),
             "totalMatchCount": total_match_count,

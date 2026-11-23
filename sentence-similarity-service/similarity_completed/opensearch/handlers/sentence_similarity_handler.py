@@ -44,7 +44,10 @@ class SentenceSimilarityHandler:
         self.sentence_vector_db_store = SentenceVectorDBStore(session_factory)
         self.titan_matches_db_store = TitanMatchesDBStore(session_factory, custom_logger)
         self.occurrence_open_search_store = OccurrenceOpenSearchStore(opensearch_client)
-        self.sentence_catalog_open_search_store = SentenceCatalogOpenSearchStore(opensearch_client)
+        self.sentence_catalog_open_search_store = SentenceCatalogOpenSearchStore(
+            config,
+            opensearch_client,
+        )
 
     def process_document_sentences(self, tsp_id: TspId) -> ProcessResult | None:
         """Process every eligible source sentence associated with one document.
@@ -300,6 +303,19 @@ class SentenceSimilarityHandler:
             wait_seconds=constants.RETRY_SECONDS,
             custom_logger=self.logger,
         )
+        bm25_sentence_key_distances = retry_operation(
+            f"Search BM25 catalog for source global_id={source_sentence.global_id}",
+            self.sentence_catalog_open_search_store.search_matching_sentence_keys_by_bm25_and_sklearn,
+            catalog_alias,
+            source_sentence.sentence_key,
+            source_sentence.sentence_content,
+            wait_seconds=constants.RETRY_SECONDS,
+            custom_logger=self.logger,
+        )
+        sentence_key_distances = self._merge_sentence_key_distances(
+            sentence_key_distances,
+            bm25_sentence_key_distances,
+        )
 
         target_occurrences = retry_operation(
             f"Expand matching occurrences for source global_id={source_sentence.global_id}",
@@ -330,6 +346,26 @@ class SentenceSimilarityHandler:
                 source_sentence, eligible_target_occurrences
             ),
         }
+
+    @staticmethod
+    def _merge_sentence_key_distances(
+        vector_distances: dict[str, float],
+        sklearn_distances: dict[str, float],
+    ) -> dict[str, float]:
+        """Merge accepted Titan and scikit-learn matches by sentence key.
+
+        Input: vector_distances={"A": 0.24}, sklearn_distances={"A": 0.10,
+        "B": 0.35}
+        Output: {"A": 0.10, "B": 0.35}; the smaller distance is the better
+        similarity when both searches find the same sentence key.
+        """
+
+        merged_distances = dict(vector_distances)
+        for sentence_key, sklearn_distance in sklearn_distances.items():
+            current_distance = merged_distances.get(sentence_key)
+            if current_distance is None or sklearn_distance < current_distance:
+                merged_distances[sentence_key] = sklearn_distance
+        return merged_distances
 
     def _process_source_sentence_with_error_logging(
         self,

@@ -34,6 +34,7 @@ def test_sentence_key_search_swagger_has_no_public_pagination():
         "sentenceKey",
         "analysisGroup",
         "threshold",
+        "sklearnThreshold",
     }
     threshold = next(
         item for item in operation["parameters"] if item["name"] == "threshold"
@@ -41,6 +42,12 @@ def test_sentence_key_search_swagger_has_no_public_pagination():
     assert threshold["required"] is True
     assert "default" not in threshold["schema"]
     assert threshold["schema"]["minimum"] == 1
+    sklearn_threshold = next(
+        item
+        for item in operation["parameters"]
+        if item["name"] == "sklearnThreshold"
+    )
+    assert sklearn_threshold["required"] is True
 
 
 def test_semantic_summary_swagger_accepts_any_threshold_percentage():
@@ -53,6 +60,7 @@ def test_semantic_summary_swagger_accepts_any_threshold_percentage():
     assert "default" not in parameters["threshold"]["schema"]
     assert parameters["threshold"]["schema"]["minimum"] == 1
     assert parameters["threshold"]["schema"]["maximum"] == 100
+    assert parameters["sklearnThreshold"]["required"] is True
     assert parameters["pageSize"]["schema"]["maximum"] == 100
 
 
@@ -66,6 +74,7 @@ def test_all_summary_has_no_page_inputs():
         "applicationId",
         "analysisGroup",
         "threshold",
+        "sklearnThreshold",
     }
 
 
@@ -95,6 +104,7 @@ def test_application_matches_has_no_public_pagination():
         "applicationId",
         "analysisGroup",
         "threshold",
+        "sklearnThreshold",
     }
 
 
@@ -108,6 +118,7 @@ def test_document_matches_has_no_public_pagination():
         "tspId",
         "analysisGroup",
         "threshold",
+        "sklearnThreshold",
     }
     assert (
         "/documents/{tspId}/sentences/application-matches"
@@ -126,6 +137,12 @@ def test_csv_download_endpoints_take_analysis_group_and_threshold():
         parameters = {
             item["name"]: item for item in paths[path]["get"]["parameters"]
         }
-        assert set(parameters) == {identifier, "analysisGroup", "threshold"}
+        assert set(parameters) == {
+            identifier,
+            "analysisGroup",
+            "threshold",
+            "sklearnThreshold",
+        }
         assert parameters["threshold"]["required"] is True
+        assert parameters["sklearnThreshold"]["required"] is True
         assert "default" not in parameters["threshold"]["schema"]

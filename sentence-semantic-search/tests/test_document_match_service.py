@@ -5,10 +5,17 @@ class FakeSentenceSummaryService:
     def __init__(self, scores):
         self.scores = scores
 
-    def matching_key_details(self, source_keys, analysis_group, threshold):
+    def matching_key_details(
+        self,
+        source_keys,
+        analysis_group,
+        threshold,
+        sklearn_threshold=None,
+    ):
         assert source_keys == ["source-key"]
         assert analysis_group == "Asylee"
         assert threshold == 90
+        assert sklearn_threshold == 90
         return {
             source_key: {
                 target_key: {

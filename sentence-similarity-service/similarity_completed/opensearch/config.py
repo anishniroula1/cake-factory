@@ -10,6 +10,15 @@ from ta_utils.vault.VaultSecrets import VaultSecrets
 load_dotenv()
 
 
+def _integer(name: str, default: int) -> int:
+    """Read an integer environment value with a clear configuration error."""
+
+    try:
+        return int(os.getenv(name, str(default)).strip())
+    except ValueError as error:
+        raise ValueError(f"{name} must be a whole number") from error
+
+
 def _aws_hostname(value: str) -> str:
     """Normalize an Amazon OpenSearch endpoint to the host expected by the client.
 
@@ -53,6 +62,11 @@ class Config:
     receive_sqs_endpoint: str
     send_sqs_endpoint: str
 
+    # Matching thresholds
+    match_threshold: int
+    bm25_threshold_percentage: int
+    sklearn_cosine_threshold: int
+
     @classmethod
     def from_environment(cls) -> Self:
         """Build the worker configuration from Vault and environment values."""
@@ -75,6 +89,16 @@ class Config:
             # SQS resources
             receive_sqs_endpoint=os.getenv("AWS_RECEIVE_SQS_ENDPOINT", "").strip(),
             send_sqs_endpoint=os.getenv("AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT", "").strip(),
+            # Matching thresholds
+            match_threshold=_integer("MATCH_THRESHOLD", 76),
+            bm25_threshold_percentage=_integer(
+                "BM25_THRESHOLD_PERCENTAGE",
+                80,
+            ),
+            sklearn_cosine_threshold=_integer(
+                "SKLEARN_COSINE_THRESHOLD",
+                60,
+            ),
         )
         config.validate()
         return config
@@ -99,3 +123,16 @@ class Config:
             raise ValueError("VAULT_YAML_PATH is required outside the local environment")
         if self.opensearch_iam_access_role and not self.opensearch_iam_access_role.startswith("arn:"):
             raise ValueError("OPENSEARCH_IAM_ACCESS_ROLE must be an ARN")
+        thresholds = {
+            "MATCH_THRESHOLD": self.match_threshold,
+            "BM25_THRESHOLD_PERCENTAGE": self.bm25_threshold_percentage,
+            "SKLEARN_COSINE_THRESHOLD": self.sklearn_cosine_threshold,
+        }
+        invalid_thresholds = [
+            name for name, value in thresholds.items() if not 1 <= value <= 100
+        ]
+        if invalid_thresholds:
+            raise ValueError(
+                "Matching thresholds must be between 1 and 100: "
+                + ", ".join(invalid_thresholds)
+            )

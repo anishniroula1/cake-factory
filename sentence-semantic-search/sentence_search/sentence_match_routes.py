@@ -23,8 +23,13 @@ THRESHOLD_QUERY = Query(
     ge=1,
     le=100,
     description=(
-        "Minimum accepted Titan-vector or scikit-learn word cosine percentage."
+        "Minimum accepted Titan-vector cosine percentage."
     ),
+)
+SKLEARN_THRESHOLD_QUERY = Query(
+    ge=1,
+    le=100,
+    description="Minimum accepted scikit-learn text cosine percentage.",
 )
 
 
@@ -35,6 +40,7 @@ THRESHOLD_QUERY = Query(
 def application_sentence_matches(
     applicationId: str,
     threshold: Annotated[int, THRESHOLD_QUERY],
+    sklearnThreshold: Annotated[int, SKLEARN_THRESHOLD_QUERY],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
 ):
     """Return all other applications ranked by matching sentence pairs."""
@@ -44,6 +50,7 @@ def application_sentence_matches(
             applicationId,
             analysisGroup,
             threshold,
+            sklearnThreshold,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -58,6 +65,7 @@ def application_sentence_matches(
 def document_sentence_matches(
     tspId: str,
     threshold: Annotated[int, THRESHOLD_QUERY],
+    sklearnThreshold: Annotated[int, SKLEARN_THRESHOLD_QUERY],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
 ):
     """Return all TSP documents matching sentences from one source document."""
@@ -67,6 +75,7 @@ def document_sentence_matches(
             tspId,
             analysisGroup,
             threshold,
+            sklearnThreshold,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -82,6 +91,7 @@ def sentence_key_semantic_search(
     applicationId: str,
     sentenceKey: Annotated[str, SENTENCE_KEY_QUERY],
     threshold: Annotated[int, THRESHOLD_QUERY],
+    sklearnThreshold: Annotated[int, SKLEARN_THRESHOLD_QUERY],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
 ):
     """Return every exact and similar sentence for one saved sentence key."""
@@ -92,6 +102,7 @@ def sentence_key_semantic_search(
             sentenceKey,
             analysisGroup,
             threshold,
+            sklearnThreshold,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error

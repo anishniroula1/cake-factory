@@ -34,6 +34,7 @@ class SentenceKeySearchService:
         sentence_key: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> dict:
         """Return all exact and similar sentences with their scores.
 
@@ -49,6 +50,7 @@ class SentenceKeySearchService:
             sentence_key,
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         occurrences = self.opensearch.matching_occurrences(
             search_keys,
@@ -76,6 +78,9 @@ class SentenceKeySearchService:
             "analysisGroup": analysis_group,
             "sentenceKey": sentence_key,
             "thresholdPercentage": threshold,
+            "sklearnThresholdPercentage": (
+                threshold if sklearn_threshold is None else sklearn_threshold
+            ),
             "matchingCountScope": "allResults",
             "directMatchingKeyCount": len(search_keys) - 1,
             "exactMatchCount": exact_count,
@@ -117,6 +122,7 @@ class SentenceKeySearchService:
         sentence_key: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> tuple:
         """Return the source key, matching keys, and scores.
 
@@ -134,6 +140,7 @@ class SentenceKeySearchService:
             [sentence_key],
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         details_by_key = details_by_source[sentence_key]
         search_keys = [

@@ -73,9 +73,16 @@ class FakeOpenSearchStore:
 
 
 class FakeSentenceSummaryService:
-    def matching_key_details(self, source_keys, analysis_group, threshold):
+    def matching_key_details(
+        self,
+        source_keys,
+        analysis_group,
+        threshold,
+        sklearn_threshold=None,
+    ):
         assert source_keys == [SOURCE_KEY]
         assert analysis_group == "Asylee"
+        assert sklearn_threshold in (None, threshold)
         percentages = {
             SOURCE_KEY: 100.0,
             SIMILAR_KEY: 92.0,

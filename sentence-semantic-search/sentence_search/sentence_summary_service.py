@@ -37,6 +37,7 @@ class SentenceSummaryService:
         threshold: int,
         page_size: int,
         next_token: str | None,
+        sklearn_threshold: int | None = None,
     ) -> dict:
         """Return one sentence page and counts for only that page.
 
@@ -44,8 +45,10 @@ class SentenceSummaryService:
         Output: up to 50 sentences with page-only match counts.
         """
 
-        if not 1 <= threshold <= 100:
-            raise ValueError("threshold must be between 1 and 100")
+        sklearn_threshold = self._validate_thresholds(
+            threshold,
+            sklearn_threshold,
+        )
 
         if next_token:
             state = decode_page_token(next_token)
@@ -54,6 +57,7 @@ class SentenceSummaryService:
                 application_id,
                 analysis_group,
                 threshold,
+                sklearn_threshold,
                 page_size,
             )
             after_global_id = state["afterGlobalId"]
@@ -87,6 +91,7 @@ class SentenceSummaryService:
             source_keys,
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
 
         # Count all exact and similar candidates for this page in one
@@ -129,6 +134,7 @@ class SentenceSummaryService:
                     "applicationId": application_id,
                     "analysisGroup": analysis_group,
                     "threshold": threshold,
+                    "sklearnThreshold": sklearn_threshold,
                     "pageSize": page_size,
                     "afterGlobalId": next_after,
                     "totalSentences": total_sentences,
@@ -144,6 +150,7 @@ class SentenceSummaryService:
             "applicationId": application_id,
             "analysisGroup": analysis_group,
             "thresholdPercentage": threshold,
+            "sklearnThresholdPercentage": sklearn_threshold,
             "summaryScope": "currentPage",
             "totalMatching": total_matching,
             "sectionMatches": self._section_matches(section_counts),
@@ -172,6 +179,7 @@ class SentenceSummaryService:
         source_keys: list,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int,
     ) -> dict:
         """Find catalog matches for all source keys using batched msearch."""
 
@@ -179,6 +187,7 @@ class SentenceSummaryService:
             source_keys,
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         similar_keys = {}
         for source_key in source_keys:
@@ -192,6 +201,7 @@ class SentenceSummaryService:
         source_keys: list,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> dict:
         """Return matching catalog keys and scores for many source keys.
 
@@ -203,6 +213,7 @@ class SentenceSummaryService:
             source_keys,
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         return {
             source_key: {
@@ -217,6 +228,7 @@ class SentenceSummaryService:
         source_keys: list,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> dict:
         """Return complete score details for batched catalog matches.
 
@@ -224,14 +236,20 @@ class SentenceSummaryService:
         Output: each source key mapped to exact and similar match metadata.
         """
 
+        sklearn_threshold = self._validate_thresholds(
+            threshold,
+            sklearn_threshold,
+        )
         if not source_keys:
             return {}
         logger.info(
             "Sentence matching started: unique_source_count=%s, "
-            "analysis_group=%s, threshold=%s%%.",
+            "analysis_group=%s, titan_threshold=%s%%, "
+            "sklearn_threshold=%s%%.",
             len(source_keys),
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         catalog_records = self.opensearch.catalog_records(
             source_keys,
@@ -345,7 +363,7 @@ class SentenceSummaryService:
             source_keys,
             catalog_records,
             analysis_group,
-            threshold,
+            sklearn_threshold,
         )
 
         total_relationship_count = sum(
@@ -367,7 +385,7 @@ class SentenceSummaryService:
         source_keys: list,
         catalog_records: dict,
         analysis_group: str,
-        threshold: int,
+        sklearn_threshold: int,
     ) -> None:
         """Merge BM25 candidates scored with scikit-learn word cosine.
 
@@ -411,7 +429,7 @@ class SentenceSummaryService:
                         qualified[source_key],
                         catalog_records[source_key]["sentenceContent"],
                         page["candidates"],
-                        threshold,
+                        sklearn_threshold,
                     )
                     if page["nextSearchAfter"] is not None:
                         next_pending.append(
@@ -428,7 +446,7 @@ class SentenceSummaryService:
         qualified_matches: dict,
         source_content: str,
         bm25_candidates: dict,
-        threshold: int,
+        sklearn_threshold: int,
     ) -> None:
         """Score one BM25 page and merge every qualifying candidate."""
 
@@ -446,7 +464,10 @@ class SentenceSummaryService:
             strict=True,
         ):
             existing = qualified_matches.get(target_key)
-            if existing is None and cosine_percentage_value < threshold:
+            if (
+                existing is None
+                and cosine_percentage_value < sklearn_threshold
+            ):
                 continue
 
             score_details = {
@@ -562,6 +583,7 @@ class SentenceSummaryService:
         application_id: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int,
         page_size: int,
     ):
         """Stop a token from being reused for a different summary request."""
@@ -571,6 +593,7 @@ class SentenceSummaryService:
             "applicationId": application_id,
             "analysisGroup": analysis_group,
             "threshold": threshold,
+            "sklearnThreshold": sklearn_threshold,
             "pageSize": page_size,
         }
         for name, value in expected.items():
@@ -579,3 +602,23 @@ class SentenceSummaryService:
         required = {"totalSentences", "returnedSentences"}
         if not required.issubset(state):
             raise ValueError("Invalid nextToken")
+
+    @staticmethod
+    def _validate_thresholds(
+        threshold: int,
+        sklearn_threshold: int | None,
+    ) -> int:
+        """Validate Titan and scikit-learn percentages independently.
+
+        Existing internal callers that omit sklearn_threshold keep the earlier
+        behavior by using the Titan threshold for both searches.
+        """
+
+        if not 1 <= threshold <= 100:
+            raise ValueError("threshold must be between 1 and 100")
+        resolved_sklearn_threshold = (
+            threshold if sklearn_threshold is None else sklearn_threshold
+        )
+        if not 1 <= resolved_sklearn_threshold <= 100:
+            raise ValueError("sklearnThreshold must be between 1 and 100")
+        return resolved_sklearn_threshold

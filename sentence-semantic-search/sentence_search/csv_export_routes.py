@@ -36,6 +36,7 @@ def csv_response(export) -> FileResponse:
 def tsp_match_csv(
     tspId: str,
     threshold: Annotated[int, Query(ge=1, le=100)],
+    sklearnThreshold: Annotated[int, Query(ge=1, le=100)],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
 ):
     """Download every eligible sentence match for one TSP document."""
@@ -45,6 +46,7 @@ def tsp_match_csv(
             tspId,
             analysisGroup,
             threshold,
+            sklearnThreshold,
         )
         return csv_response(export)
     except ValueError as error:
@@ -61,6 +63,7 @@ def tsp_match_csv(
 def application_match_csv(
     applicationId: str,
     threshold: Annotated[int, Query(ge=1, le=100)],
+    sklearnThreshold: Annotated[int, Query(ge=1, le=100)],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
 ):
     """Download every eligible sentence match for one application."""
@@ -70,6 +73,7 @@ def application_match_csv(
             applicationId,
             analysisGroup,
             threshold,
+            sklearnThreshold,
         )
         return csv_response(export)
     except ValueError as error:

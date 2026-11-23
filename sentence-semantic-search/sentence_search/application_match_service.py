@@ -44,6 +44,7 @@ class ApplicationMatchService:
         application_id: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> dict:
         """Rank other applications by every matching sentence pair.
 
@@ -53,6 +54,9 @@ class ApplicationMatchService:
 
         if not 1 <= threshold <= 100:
             raise ValueError("threshold must be between 1 and 100")
+        sklearn_threshold = threshold if sklearn_threshold is None else sklearn_threshold
+        if not 1 <= sklearn_threshold <= 100:
+            raise ValueError("sklearnThreshold must be between 1 and 100")
 
         source_sentences = self._source_sentences(
             application_id,
@@ -69,6 +73,7 @@ class ApplicationMatchService:
             analysis_group,
             threshold,
             source_sentences,
+            sklearn_threshold,
         )
 
     def _compare_source_sentences(
@@ -77,6 +82,7 @@ class ApplicationMatchService:
         analysis_group: str,
         threshold: int,
         source_sentences: list,
+        sklearn_threshold: int,
     ) -> dict:
         """Build the complete ranked result from eligible source sentences."""
 
@@ -86,6 +92,7 @@ class ApplicationMatchService:
             source_keys,
             analysis_group,
             threshold,
+            sklearn_threshold,
         )
         relations_by_target = self._relations_by_target(details_by_source)
 
@@ -148,6 +155,7 @@ class ApplicationMatchService:
             "applicationId": application_id,
             "analysisGroup": analysis_group,
             "thresholdPercentage": threshold,
+            "sklearnThresholdPercentage": sklearn_threshold,
             "countScope": "allSourceTargetSentencePairs",
             "totalMatchingApplications": total_applications,
             "totalMatchCount": total_match_count,

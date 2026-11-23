@@ -61,7 +61,7 @@ def test_catalog_records_load_vectors(service_config):
             }
         ]
     )
-    store = SentenceCatalogOpenSearchStore(client)
+    store = SentenceCatalogOpenSearchStore(service_config, client)
     records = store.load_catalog_records_by_sentence_keys("catalog-asylee", [sentence_key, sentence_key])
 
     assert records[sentence_key]["vector"] == pytest.approx([0.25, 0.75])
@@ -81,7 +81,7 @@ def test_catalog_matches_reads_all_pages_and_keeps_exact_key(service_config):
             {"aggregations": {"matches": {"buckets": []}}},
         ]
     )
-    matches = SentenceCatalogOpenSearchStore(client).search_matching_sentence_keys_by_vector(
+    matches = SentenceCatalogOpenSearchStore(service_config, client).search_matching_sentence_keys_by_vector(
         "catalog-asylee", source_key, [0.1, 0.2]
     )
 
@@ -95,6 +95,44 @@ def test_catalog_matches_reads_all_pages_and_keeps_exact_key(service_config):
         {"term": {"isTracer": True}},
         {"term": {"isFormLanguage": True}},
     ]
+
+
+def test_bm25_candidates_use_sklearn_cosine_threshold(service_config):
+    source_key = "a" * 64
+    target_key = "b" * 64
+    sentence = "The applicant lived in Ethiopia."
+    client = Client(
+        [
+            {
+                "hits": {
+                    "max_score": 10.0,
+                    "hits": [
+                        {
+                            "_score": 10.0,
+                            "_source": {
+                                "sentenceKey": target_key,
+                                "sentenceContent": sentence,
+                            },
+                            "sort": [10.0, target_key],
+                        }
+                    ],
+                }
+            }
+        ]
+    )
+
+    matches = SentenceCatalogOpenSearchStore(
+        service_config,
+        client,
+    ).search_matching_sentence_keys_by_bm25_and_sklearn(
+        "catalog-asylee",
+        source_key,
+        sentence,
+    )
+
+    assert matches == {target_key: 0.0}
+    sentence_match = client.searches[0]["body"]["query"]["bool"]["must"][0]
+    assert sentence_match["match"]["sentenceContent"]["minimum_should_match"] == "80%"
 
 
 def test_target_occurrences_searches_every_page_and_excludes_source_application(monkeypatch, service_config):

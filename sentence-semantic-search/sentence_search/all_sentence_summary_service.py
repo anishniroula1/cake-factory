@@ -16,6 +16,7 @@ class AllSentenceSummaryService:
         application_id: str,
         analysis_group: str,
         threshold: int,
+        sklearn_threshold: int | None = None,
     ) -> dict:
         """Return every eligible sentence and whole-application totals.
 
@@ -23,6 +24,9 @@ class AllSentenceSummaryService:
         Output: all sentence summaries and totals across every internal page.
         """
 
+        sklearn_threshold = (
+            threshold if sklearn_threshold is None else sklearn_threshold
+        )
         sentences = []
         section_counts = defaultdict(int)
         total_matching = 0
@@ -37,6 +41,7 @@ class AllSentenceSummaryService:
                 threshold,
                 ALL_SUMMARY_PAGE_SIZE,
                 next_token,
+                sklearn_threshold,
             )
             if not sentences:
                 total_sentences = page["totalSentences"]
@@ -54,6 +59,9 @@ class AllSentenceSummaryService:
             "applicationId": application_id,
             "analysisGroup": analysis_group,
             "thresholdPercentage": threshold,
+            "sklearnThresholdPercentage": (
+                threshold if sklearn_threshold is None else sklearn_threshold
+            ),
             "summaryScope": "allSentences",
             "totalMatching": total_matching,
             "sectionMatches": [

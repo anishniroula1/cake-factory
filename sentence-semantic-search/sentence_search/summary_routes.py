@@ -17,6 +17,7 @@ router = APIRouter()
 def application_semantic_summary(
     applicationId: str,
     threshold: Annotated[int, Query(ge=1, le=100)],
+    sklearnThreshold: Annotated[int, Query(ge=1, le=100)],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
     pageSize: Annotated[int, Query(ge=1, le=100)] = 100,
     nextToken: str | None = None,
@@ -30,6 +31,7 @@ def application_semantic_summary(
             threshold,
             pageSize,
             nextToken,
+            sklearnThreshold,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -44,6 +46,7 @@ def application_semantic_summary(
 def all_application_semantic_summary(
     applicationId: str,
     threshold: Annotated[int, Query(ge=1, le=100)],
+    sklearnThreshold: Annotated[int, Query(ge=1, le=100)],
     analysisGroup: Annotated[str, Query(min_length=1)] = "Asylee",
 ):
     """Return summaries and totals for every eligible application sentence."""
@@ -53,6 +56,7 @@ def all_application_semantic_summary(
             applicationId,
             analysisGroup,
             threshold,
+            sklearnThreshold,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error

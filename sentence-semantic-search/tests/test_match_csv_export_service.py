@@ -25,10 +25,17 @@ def sentence(application_id, tsp_id, global_id, sentence_key, text):
 
 
 class FakeSummaryService:
-    def matching_key_details(self, source_keys, analysis_group, threshold):
+    def matching_key_details(
+        self,
+        source_keys,
+        analysis_group,
+        threshold,
+        sklearn_threshold=None,
+    ):
         assert source_keys == [SOURCE_KEY]
         assert analysis_group == "Asylee"
         assert threshold == 90
+        assert sklearn_threshold in (60, 90)
         return {
             SOURCE_KEY: {
                 SOURCE_KEY: {
@@ -140,7 +147,7 @@ def test_application_export_contains_every_match_and_score_field():
     opensearch = FakeOpenSearchStore()
     service = MatchCsvExportService(opensearch, FakeSummaryService())
 
-    export = service.create_application_csv("101", "Asylee", 90)
+    export = service.create_application_csv("101", "Asylee", 90, 60)
     rows = read_rows(export)
 
     assert export.file_name == "application_id-101.csv"
@@ -155,6 +162,8 @@ def test_application_export_contains_every_match_and_score_field():
     assert rows[1]["sklearn_cosine_similarity_score"] == "0.92"
     assert rows[1]["sklearn_cosine_similarity_percentage"] == "92.0"
     assert rows[1]["bm25_hit_score"] == "8.7"
+    assert rows[1]["requested_threshold"] == "90"
+    assert rows[1]["requested_sklearn_threshold"] == "60"
     assert rows[1]["source_global_id"] == "1"
     assert rows[1]["target_global_id"] == "3"
     assert opensearch.exclusions == [("101", None), ("101", None)]

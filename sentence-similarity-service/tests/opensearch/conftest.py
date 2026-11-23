@@ -31,6 +31,9 @@ def service_config(monkeypatch):
         opensearch_host="search.example.com",
         receive_sqs_endpoint="source.fifo",
         send_sqs_endpoint="next.fifo",
+        match_threshold=76,
+        bm25_threshold_percentage=80,
+        sklearn_cosine_threshold=60,
     )
 
 
