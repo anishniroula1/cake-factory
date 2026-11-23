@@ -29,8 +29,8 @@ For each SQS message, the service:
 10. Publishes the events and waits for every Kafka acknowledgement.
 11. Saves confirmed Kafka audits and updates the application's last
     transmission time.
-12. Sends the completed `tsp_id` to the next SQS queue.
-13. Deletes the source message only after all required work succeeds.
+12. Deletes the source message only after all required work succeeds. API
+    Transform is the final service and does not send another SQS event.
 
 If processing fails, the source message is not deleted. SQS can retry it and
 eventually move it to the configured DLQ.
@@ -46,16 +46,6 @@ The source queue accepts one document message:
 ```json
 {
   "tsp_id": 100
-}
-```
-
-After processing, the next queue receives:
-
-```json
-{
-  "source": "P2",
-  "tsp_id": "100",
-  "sent_by": "api-transform"
 }
 ```
 
@@ -204,8 +194,8 @@ configuration.
 ## Run locally
 
 Running the Python worker locally is faster than rebuilding the application
-container after every code change. The configured source, DLQ, and next SQS
-queues must already exist.
+container after every code change. The configured source and DLQ queues must
+already exist.
 
 Start the worker, Kafka broker, and ZooKeeper:
 

@@ -60,7 +60,6 @@ class Config:
     aws_local_endpoint_url: str
     receive_sqs_endpoint: str
     dlq_sqs_endpoint: str
-    sent_sqs_endpoint: str
 
     # Kafka
     kafka_bootstrap_servers: str
@@ -94,7 +93,6 @@ class Config:
             aws_local_endpoint_url=os.getenv("AWS_LOCAL_ENDPOINT_URL", "").strip(),
             receive_sqs_endpoint=source_queue,
             dlq_sqs_endpoint=os.getenv("AWS_DLQ_SQS_QUEUE_ENDPOINT", "").strip(),
-            sent_sqs_endpoint=os.getenv("AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT", "").strip(),
             kafka_bootstrap_servers=os.getenv("KAFKA_BOOTSTRAP_SERVERS", "").strip(),
             kafka_security_protocol=os.getenv("KAFKA_SECURITY_PROTOCOL", "SSL").strip(),
             kafka_environment=os.getenv("KAFKA_ENV", "").strip(),
@@ -118,7 +116,6 @@ class Config:
             "pgHost": self.pg_db_host,
             "pgDatabase": self.pg_db_database,
             "AWS_RECEIVE_SQS_QUEUE_ENDPOINT": self.receive_sqs_endpoint,
-            "AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT": self.sent_sqs_endpoint,
             "KAFKA_BOOTSTRAP_SERVERS": self.kafka_bootstrap_servers,
             "KAFKA_ENV": self.kafka_environment,
         }

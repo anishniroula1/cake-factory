@@ -1,5 +1,3 @@
-import json
-
 from ta_utils.aws.sqs.AwsSQS import AwsSQS
 from transform_completed.opensearch.contracts import SqsMessage, TspId
 from transform_completed.opensearch.dependencies import Dependencies
@@ -54,10 +52,6 @@ class SqsProcessor:
                 self._log_undelivered_message("API Transform did not complete the document.")
                 return False
 
-            if not self._send_document_to_next_queue(tsp_id):
-                self._log_undelivered_message("The completed document could not be sent to the next queue.")
-                return False
-
             message_source_queue = source_queue or self.dependencies.aws_sqs
             if not message_source_queue.delete_messages(message):
                 self.dependencies.logger.error("Processing completed, but source message deletion failed.")
@@ -72,30 +66,6 @@ class SqsProcessor:
             return False
         finally:
             self.dependencies.logger.set_generic_message(None)
-
-    def _send_document_to_next_queue(self, tsp_id: TspId) -> bool:
-        """Send the completed document unless it came from a backfill queue.
-
-        Input: tsp_id=10
-        Output: True when SQS accepts the message or the receiving queue URL
-        contains backfill; otherwise False.
-        """
-
-        if "backfill" in self.dependencies.config.receive_sqs_endpoint.lower():
-            self.dependencies.logger.info(
-                "The next SQS event was skipped because this document came from a backfill queue."
-            )
-            return True
-
-        next_message_body = {"source": "P2", "tsp_id": str(tsp_id), "sent_by": "api-transform"}
-        self.dependencies.logger.info("Sending the API Transform completion event to the next SQS queue.")
-        message_sent = self.dependencies.sent_sqs.send_sqs_message(
-            send_queue_url=self.dependencies.config.sent_sqs_endpoint,
-            message_body=json.dumps(next_message_body),
-        )
-        if message_sent:
-            self.dependencies.logger.info("The next SQS queue accepted the API Transform completion event.")
-        return message_sent
 
     def _log_undelivered_message(self, reason: str) -> None:
         """Log why the current source message cannot be deleted."""

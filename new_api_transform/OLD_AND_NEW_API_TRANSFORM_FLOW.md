@@ -287,7 +287,8 @@ at a time:
 9. Publish to Kafka and require an acknowledgement for every event.
 10. In one database transaction, save confirmed audits, update transform status,
     and remove audit rows older than 60 days.
-11. Send the completed `tsp_id` to the next queue and delete the source message.
+11. Delete the source message after the Kafka and database work succeeds. API
+    Transform is the final processing step and does not send another SQS event.
     A failed step leaves the source message available for the configured SQS
     retry and DLQ behavior.
 

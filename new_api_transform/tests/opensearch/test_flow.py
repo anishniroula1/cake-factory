@@ -1,4 +1,3 @@
-import json
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -34,26 +33,12 @@ from transform_completed.opensearch.sqs_processor import SqsProcessor
 def test_one_sqs_message_runs_complete_api_transform_flow(service_config):
     message = {"tsp_id": 10, "MessageId": "one-local", "ReceiptHandle": "receipt-one-local"}
     source = SqsFake([[message]])
-    sent = SqsFake()
     handler = HandlerFake()
-    processor = SqsProcessor(DependenciesFake(service_config, source, sent, handler, LoggerFake()))
+    processor = SqsProcessor(DependenciesFake(service_config, source, handler, LoggerFake()))
 
     completed = processor._process_document_message(message)
 
-    assert (completed, handler.calls, len(source.deleted), len(sent.sent)) == (True, [10], 1, 1)
-    assert json.loads(sent.sent[0][1]) == {"source": "P2", "tsp_id": "10", "sent_by": "api-transform"}
-
-
-def test_backfill_queue_skips_next_event_and_deletes_source_message(service_config):
-    message = {"tsp_id": 10, "MessageId": "backfill-local", "ReceiptHandle": "receipt-backfill-local"}
-    source = SqsFake([[message]])
-    sent = SqsFake()
-    config = replace(service_config, receive_sqs_endpoint="http://localhost/api-transform-backfill.fifo")
-    processor = SqsProcessor(DependenciesFake(config, source, sent, HandlerFake(), LoggerFake()))
-
-    completed = processor._process_document_message(message)
-
-    assert (completed, len(source.deleted), len(sent.sent)) == (True, 1, 0)
+    assert (completed, handler.calls, len(source.deleted)) == (True, [10], 1)
 
 
 def test_handler_builds_titan_payload_without_ner(service_config):
@@ -90,7 +75,7 @@ def test_source_and_dlq_messages_are_processed_separately(service_config):
     source_handler = HandlerFake()
 
     with pytest.raises(KeyboardInterrupt):
-        SqsProcessor(DependenciesFake(service_config, source, SqsFake(), source_handler, LoggerFake())).run()
+        SqsProcessor(DependenciesFake(service_config, source, source_handler, LoggerFake())).run()
 
     dlq_messages = [
         {"tsp_id": 11, "MessageId": "two-local", "ReceiptHandle": "receipt-two-local"},
@@ -103,7 +88,7 @@ def test_source_and_dlq_messages_are_processed_separately(service_config):
 
     with pytest.raises(KeyboardInterrupt):
         SqsProcessor(
-            DependenciesFake(service_config, empty_source, SqsFake(), dlq_handler, LoggerFake(), dlq=dlq)
+            DependenciesFake(service_config, empty_source, dlq_handler, LoggerFake(), dlq=dlq)
         ).run()
 
     assert (source_handler.calls, dlq_handler.calls, len(dlq.deleted)) == ([10], [11, 12], 2)
@@ -114,28 +99,21 @@ def test_failed_messages_are_not_deleted(service_config):
 
     failed_source = SqsFake()
     failed_transform = SqsProcessor(
-        DependenciesFake(service_config, failed_source, SqsFake(), HandlerFake(fail=True), LoggerFake())
+        DependenciesFake(service_config, failed_source, HandlerFake(fail=True), LoggerFake())
     )
     assert failed_transform._process_document_message(message) is False
     assert failed_source.deleted == []
 
     invalid_source = SqsFake()
     invalid_processor = SqsProcessor(
-        DependenciesFake(service_config, invalid_source, SqsFake(), HandlerFake(), LoggerFake())
+        DependenciesFake(service_config, invalid_source, HandlerFake(), LoggerFake())
     )
     assert invalid_processor._process_document_message({"MessageId": "invalid-local"}) is False
 
     delete_failure = SqsProcessor(
-        DependenciesFake(service_config, SqsFake(delete_status="FAILED"), SqsFake(), HandlerFake(), LoggerFake())
+        DependenciesFake(service_config, SqsFake(delete_status="FAILED"), HandlerFake(), LoggerFake())
     )
     assert delete_failure._process_document_message(message) is False
-
-    send_source = SqsFake()
-    send_failure = SqsProcessor(
-        DependenciesFake(service_config, send_source, SqsFake(send_status="FAILED"), HandlerFake(), LoggerFake())
-    )
-    assert send_failure._process_document_message(message) is False
-    assert send_source.deleted == []
 
 
 def test_config_reads_vault_and_rejects_invalid_values(monkeypatch, service_config):
@@ -151,7 +129,6 @@ def test_config_reads_vault_and_rejects_invalid_values(monkeypatch, service_conf
     monkeypatch.setattr(config_module, "VaultSecrets", Mock(return_value=vault_secrets))
     for name, value in {
         "AWS_RECEIVE_SQS_QUEUE_ENDPOINT": "http://localhost/asylee-transform.fifo",
-        "AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT": "http://localhost/next.fifo",
         "KAFKA_BOOTSTRAP_SERVERS": "localhost:9092",
         "KAFKA_SECURITY_PROTOCOL": "PLAINTEXT",
         "KAFKA_ENV": "local",
@@ -245,7 +222,7 @@ def test_runtime_builds_and_closes_dependencies(monkeypatch, service_config):
     )
     assert dependency._build_kafka_producer_config()["ssl.ca.location"] == "ca.pem"
 
-    sqs_constructor = Mock(side_effect=[Mock(), Mock(), Mock()])
+    sqs_constructor = Mock(side_effect=[Mock(), Mock()])
     monkeypatch.setattr(dependencies_module, "AwsSQS", sqs_constructor)
     monkeypatch.setattr(dependencies_module, "Producer", Mock(return_value=Mock()))
     built_dependencies = Dependencies(

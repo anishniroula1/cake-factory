@@ -26,19 +26,13 @@ class LoggerFake:
 
 
 class SqsFake:
-    def __init__(self, receive_batches=None, send_status="SUCCEED", delete_status="SUCCEED") -> None:
+    def __init__(self, receive_batches=None, delete_status="SUCCEED") -> None:
         self.receive_batches = list(receive_batches or [])
-        self.send_status = send_status
         self.delete_status = delete_status
-        self.sent = []
         self.deleted = []
 
     def listen_sqs_message(self):
         return self.receive_batches.pop(0) if self.receive_batches else []
-
-    def send_sqs_message(self, send_queue_url, message_body):
-        self.sent.append((send_queue_url, message_body))
-        return self.send_status == "SUCCEED"
 
     def delete_messages(self, message):
         self.deleted.append(message)
@@ -58,11 +52,10 @@ class HandlerFake:
 
 
 class DependenciesFake:
-    def __init__(self, config, source, sent, handler, logger, dlq=None) -> None:
+    def __init__(self, config, source, handler, logger, dlq=None) -> None:
         self.config = config
         self.aws_sqs = source
         self.dlq_sqs = dlq
-        self.sent_sqs = sent
         self.api_transform_handler = handler
         self.logger = logger
 

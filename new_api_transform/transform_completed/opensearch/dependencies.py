@@ -37,7 +37,6 @@ class Dependencies:
             if self.config.dlq_sqs_endpoint
             else None
         )
-        self.sent_sqs = self._create_sqs_client(self.config.sent_sqs_endpoint)
         application_db_store = ApplicationDBStore(self.session_factory)
         applicant_db_store = ApplicantDBStore(self.session_factory)
         content_db_store = ContentDBStore(self.session_factory, self.config.sentence_match_limit)

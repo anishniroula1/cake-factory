@@ -1,8 +1,8 @@
 # New API Transform Code Flow
 
 The service processes one `tsp_id` from SQS, rebuilds the API payload for its
-application, publishes the payload to Kafka, sends `tsp_id` to the next queue,
-and deletes the source message after everything succeeds.
+application, publishes the payload to Kafka, and deletes the source message
+after everything succeeds. API Transform is the last processing step.
 
 ```text
 main.py
@@ -13,7 +13,7 @@ main.py
   -> payload_builder.py
   -> kafka_processor.py
   -> transmission_db_store.py
-  -> next SQS queue
+  -> delete source SQS message
 ```
 
 ## 1. `main.py`
@@ -136,8 +136,7 @@ Controls one complete document flow:
 
 1. Read `tsp_id` and set the logger context.
 2. Call `ApiTransformHandler.process()`.
-3. Send the completed `tsp_id` to the next queue.
-4. Delete the message from the queue that supplied it.
+3. Delete the message from the queue that supplied it.
 
 If processing fails, the message is not deleted.
 
@@ -145,26 +144,12 @@ If processing fails, the message is not deleted.
 
 The method sets the logger context for the current document and clears that
 context when processing ends. It returns success only after transformation,
-the next SQS send, and source-message deletion all finish.
+Kafka publication, database updates, and source-message deletion all finish.
 
 When `tsp_id` is missing, or no current `tsp.text_similarity_input` record
 exists for it, processing returns failure and leaves the source message
 undeleted. The source queue's redrive policy can then move it to the DLQ after
 the configured receive attempts.
-
-### `_send_next_message()`
-
-Sends this message to the next service after API Transform finishes:
-
-```json
-{"source": "P2", "tsp_id": "1001", "sent_by": "api-transform"}
-```
-
-#### Details
-
-The document identifier is converted to text for a consistent downstream
-message. The Boolean result from the SQS client tells the caller whether it is
-safe to delete the source message.
 
 ### `_leave_message_for_sqs()`
 

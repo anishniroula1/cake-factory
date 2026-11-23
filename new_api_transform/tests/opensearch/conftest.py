@@ -19,7 +19,6 @@ def service_config(monkeypatch) -> Config:
         aws_local_endpoint_url="http://localhost:4566",
         receive_sqs_endpoint="http://localhost/source-local.fifo",
         dlq_sqs_endpoint="http://localhost/source-dlq-local.fifo",
-        sent_sqs_endpoint="http://localhost/next-local.fifo",
         kafka_bootstrap_servers="localhost:9092",
         kafka_security_protocol="PLAINTEXT",
         kafka_environment="local",
