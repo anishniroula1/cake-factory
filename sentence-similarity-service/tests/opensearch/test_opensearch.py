@@ -97,7 +97,9 @@ def test_catalog_matches_reads_all_pages_and_keeps_exact_key(service_config):
     ]
 
 
-def test_bm25_candidates_use_sklearn_cosine_threshold(service_config):
+def test_bm25_candidates_use_sklearn_sentence_similarity_threshold(
+    service_config,
+):
     source_key = "a" * 64
     target_key = "b" * 64
     sentence = "The applicant lived in Ethiopia."

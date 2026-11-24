@@ -197,7 +197,7 @@ def test_bm25_search_can_add_a_sklearn_cosine_match():
     details = SentenceSummaryService(opensearch).matching_key_details(
         ["key-a"],
         "Asylee",
-        90,
+        78,
         60,
     )
 

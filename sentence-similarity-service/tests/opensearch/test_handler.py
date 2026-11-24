@@ -27,16 +27,32 @@ def test_eligible_sentence_searches_catalog_and_expands_occurrences(service_conf
 
 def test_titan_and_sklearn_matches_use_the_better_distance(service_config):
     opensearch, _ = opensearch_mock("a" * 64)
+    logger = LoggerFake()
     handler = SentenceSimilarityHandler(
-        service_config, SessionSequence([]), opensearch, SqsFake(), LoggerFake()
+        service_config, SessionSequence([]), opensearch, SqsFake(), logger
     )
 
-    merged_distances = handler._merge_sentence_key_distances(
-        {"shared": 0.24},
-        {"shared": 0.10, "bm25-only": 0.35},
+    merged_distances, sklearn_selected_scores = (
+        handler._merge_sentence_key_distances(
+            {"shared": 0.24},
+            {"shared": 0.10, "bm25-only": 0.35},
+        )
+    )
+    handler._log_sklearn_selected_occurrences(
+        39205,
+        [
+            {"global_id": 50001, "sentence_key": "shared"},
+            {"global_id": 50002, "sentence_key": "bm25-only"},
+        ],
+        sklearn_selected_scores,
     )
 
     assert merged_distances == {"shared": 0.10, "bm25-only": 0.35}
+    assert any(
+        "target global_id=50001" in message
+        and "target global_id=50002" in logger.messages[index + 1][1]
+        for index, (_, message) in enumerate(logger.messages[:-1])
+    )
 
 
 def test_document_without_eligible_sentences_continues_to_next_queue(service_config):

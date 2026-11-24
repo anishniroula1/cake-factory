@@ -131,7 +131,7 @@ class SentenceCatalogOpenSearchStore:
                         constants.VECTOR_FIELD: {
                             "vector": vector,
                             "min_score": minimum_opensearch_score(
-                                self.config.match_threshold
+                                self.config.titan_sentence_similarity_threshold
                             ),
                             "method_parameters": {"nprobes": constants.IVF_NPROBES},
                             "filter": {
@@ -219,7 +219,10 @@ class SentenceCatalogOpenSearchStore:
                 cosine_percentages,
                 strict=True,
             ):
-                if cosine_percentage >= self.config.sklearn_cosine_threshold:
+                if (
+                    cosine_percentage
+                    >= self.config.sklearn_sentence_similarity_threshold
+                ):
                     sentence_key_distances[target_sentence_key] = round(
                         1.0 - (cosine_percentage / 100.0),
                         8,

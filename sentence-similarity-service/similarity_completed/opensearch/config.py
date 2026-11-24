@@ -63,9 +63,9 @@ class Config:
     send_sqs_endpoint: str
 
     # Matching thresholds
-    match_threshold: int
+    titan_sentence_similarity_threshold: int
     bm25_threshold_percentage: int
-    sklearn_cosine_threshold: int
+    sklearn_sentence_similarity_threshold: int
 
     @classmethod
     def from_environment(cls) -> Self:
@@ -90,13 +90,16 @@ class Config:
             receive_sqs_endpoint=os.getenv("AWS_RECEIVE_SQS_ENDPOINT", "").strip(),
             send_sqs_endpoint=os.getenv("AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT", "").strip(),
             # Matching thresholds
-            match_threshold=_integer("MATCH_THRESHOLD", 76),
+            titan_sentence_similarity_threshold=_integer(
+                "TITAN_SENTENCE_SIMILARITY_THRESHOLD",
+                78,
+            ),
             bm25_threshold_percentage=_integer(
                 "BM25_THRESHOLD_PERCENTAGE",
                 80,
             ),
-            sklearn_cosine_threshold=_integer(
-                "SKLEARN_COSINE_THRESHOLD",
+            sklearn_sentence_similarity_threshold=_integer(
+                "SKLEARN_SENTENCE_SIMILARITY_THRESHOLD",
                 60,
             ),
         )
@@ -124,9 +127,13 @@ class Config:
         if self.opensearch_iam_access_role and not self.opensearch_iam_access_role.startswith("arn:"):
             raise ValueError("OPENSEARCH_IAM_ACCESS_ROLE must be an ARN")
         thresholds = {
-            "MATCH_THRESHOLD": self.match_threshold,
+            "TITAN_SENTENCE_SIMILARITY_THRESHOLD": (
+                self.titan_sentence_similarity_threshold
+            ),
             "BM25_THRESHOLD_PERCENTAGE": self.bm25_threshold_percentage,
-            "SKLEARN_COSINE_THRESHOLD": self.sklearn_cosine_threshold,
+            "SKLEARN_SENTENCE_SIMILARITY_THRESHOLD": (
+                self.sklearn_sentence_similarity_threshold
+            ),
         }
         invalid_thresholds = [
             name for name, value in thresholds.items() if not 1 <= value <= 100

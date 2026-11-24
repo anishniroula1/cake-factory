@@ -464,10 +464,10 @@ class SentenceSummaryService:
             strict=True,
         ):
             existing = qualified_matches.get(target_key)
-            if (
-                existing is None
-                and cosine_percentage_value < sklearn_threshold
-            ):
+            sklearn_is_accepted = (
+                cosine_percentage_value >= sklearn_threshold
+            )
+            if existing is None and not sklearn_is_accepted:
                 continue
 
             score_details = {
@@ -497,7 +497,10 @@ class SentenceSummaryService:
                 continue
 
             existing.update(score_details)
-            if cosine_percentage_value > existing["matchPercentage"]:
+            if (
+                sklearn_is_accepted
+                and cosine_percentage_value > existing["matchPercentage"]
+            ):
                 existing["matchPercentage"] = cosine_percentage_value
                 existing["cosineDistance"] = round(
                     1.0 - (cosine_percentage_value / 100.0),

@@ -25,9 +25,9 @@ def required_environment(monkeypatch):
     monkeypatch.setenv("AWS_SQS_SEND_EVENT_QUEUE_ENDPOINT", "next.fifo")
     # Thresholds are environment-backed so they can be tuned without a build.
     monkeypatch.setenv("OPENSEARCH_OCCURRENCE_ALIAS", "ignored-occurrence")
-    monkeypatch.setenv("MATCH_THRESHOLD", "76")
+    monkeypatch.setenv("TITAN_SENTENCE_SIMILARITY_THRESHOLD", "78")
     monkeypatch.setenv("BM25_THRESHOLD_PERCENTAGE", "80")
-    monkeypatch.setenv("SKLEARN_COSINE_THRESHOLD", "60")
+    monkeypatch.setenv("SKLEARN_SENTENCE_SIMILARITY_THRESHOLD", "60")
     monkeypatch.setattr("similarity_completed.opensearch.config.VaultSecrets", Secrets)
 
 
@@ -41,15 +41,15 @@ def test_config_reads_vault_and_environment_values(monkeypatch):
         config.opensearch_host,
         config.receive_sqs_endpoint,
         config.send_sqs_endpoint,
-        config.match_threshold,
+        config.titan_sentence_similarity_threshold,
         config.bm25_threshold_percentage,
-        config.sklearn_cosine_threshold,
+        config.sklearn_sentence_similarity_threshold,
     ) == (
         "local",
         "search.example.com",
         "source.fifo",
         "next.fifo",
-        76,
+        78,
         80,
         60,
     )
@@ -65,7 +65,7 @@ def test_config_reads_vault_and_environment_values(monkeypatch):
         replace(config, opensearch_host=""),
         replace(config, receive_sqs_endpoint=""),
         replace(config, send_sqs_endpoint=""),
-        replace(config, sklearn_cosine_threshold=0),
+        replace(config, sklearn_sentence_similarity_threshold=0),
     ]
     for invalid in invalid_values:
         with pytest.raises(ValueError):
@@ -85,7 +85,13 @@ def test_opensearch_host_accepts_https_or_a_bare_hostname():
 
 def test_threshold_environment_value_must_be_a_whole_number(monkeypatch):
     required_environment(monkeypatch)
-    monkeypatch.setenv("MATCH_THRESHOLD", "not-a-number")
+    monkeypatch.setenv(
+        "TITAN_SENTENCE_SIMILARITY_THRESHOLD",
+        "not-a-number",
+    )
 
-    with pytest.raises(ValueError, match="MATCH_THRESHOLD must be a whole number"):
+    with pytest.raises(
+        ValueError,
+        match="TITAN_SENTENCE_SIMILARITY_THRESHOLD must be a whole number",
+    ):
         Config.from_environment()

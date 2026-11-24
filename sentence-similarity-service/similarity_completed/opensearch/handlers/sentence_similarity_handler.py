@@ -13,6 +13,7 @@ from similarity_completed.opensearch.contracts import (
     MatchTarget,
     ProcessResult,
     SentenceResult,
+    TargetOccurrence,
     TitanMatchRelationship,
     TspId,
 )
@@ -312,9 +313,11 @@ class SentenceSimilarityHandler:
             wait_seconds=constants.RETRY_SECONDS,
             custom_logger=self.logger,
         )
-        sentence_key_distances = self._merge_sentence_key_distances(
-            sentence_key_distances,
-            bm25_sentence_key_distances,
+        sentence_key_distances, sklearn_selected_scores = (
+            self._merge_sentence_key_distances(
+                sentence_key_distances,
+                bm25_sentence_key_distances,
+            )
         )
 
         target_occurrences = retry_operation(
@@ -325,6 +328,11 @@ class SentenceSimilarityHandler:
             source_sentence.tsp.application_id,
             wait_seconds=constants.RETRY_SECONDS,
             custom_logger=self.logger,
+        )
+        self._log_sklearn_selected_occurrences(
+            source_sentence.global_id,
+            target_occurrences,
+            sklearn_selected_scores,
         )
         eligible_target_occurrences: dict[str, MatchTarget] = {
             str(target["global_id"]): {
@@ -351,21 +359,91 @@ class SentenceSimilarityHandler:
     def _merge_sentence_key_distances(
         vector_distances: dict[str, float],
         sklearn_distances: dict[str, float],
-    ) -> dict[str, float]:
+    ) -> tuple[
+        dict[str, float],
+        dict[str, tuple[float | None, float]],
+    ]:
         """Merge accepted Titan and scikit-learn matches by sentence key.
 
         Input: vector_distances={"A": 0.24}, sklearn_distances={"A": 0.10,
         "B": 0.35}
-        Output: {"A": 0.10, "B": 0.35}; the smaller distance is the better
-        similarity when both searches find the same sentence key.
+        Output: ({"A": 0.10, "B": 0.35}, {"A": (76.0, 90.0),
+        "B": (None, 65.0)}). The second map identifies every sentence key
+        whose final score came from scikit-learn.
         """
 
         merged_distances = dict(vector_distances)
+        sklearn_selected_scores: dict[
+            str,
+            tuple[float | None, float],
+        ] = {}
         for sentence_key, sklearn_distance in sklearn_distances.items():
             current_distance = merged_distances.get(sentence_key)
-            if current_distance is None or sklearn_distance < current_distance:
+            if current_distance is None:
                 merged_distances[sentence_key] = sklearn_distance
-        return merged_distances
+                sklearn_selected_scores[sentence_key] = (
+                    None,
+                    SentenceSimilarityHandler._similarity_percentage(
+                        sklearn_distance
+                    ),
+                )
+                continue
+            if sklearn_distance < current_distance:
+                merged_distances[sentence_key] = sklearn_distance
+                sklearn_selected_scores[sentence_key] = (
+                    SentenceSimilarityHandler._similarity_percentage(
+                        current_distance
+                    ),
+                    SentenceSimilarityHandler._similarity_percentage(
+                        sklearn_distance
+                    ),
+                )
+        return merged_distances, sklearn_selected_scores
+
+    def _log_sklearn_selected_occurrences(
+        self,
+        source_global_id: int,
+        target_occurrences: list[TargetOccurrence],
+        sklearn_selected_scores: dict[
+            str,
+            tuple[float | None, float],
+        ],
+    ) -> None:
+        """Log each target global ID whose saved score uses scikit-learn."""
+
+        for target_occurrence in target_occurrences:
+            scores = sklearn_selected_scores.get(
+                target_occurrence["sentence_key"]
+            )
+            if scores is None:
+                continue
+
+            titan_score, sklearn_score = scores
+            target_global_id = target_occurrence["global_id"]
+            if titan_score is None:
+                self.logger.info(
+                    "Scikit-learn was selected for "
+                    f"source global_id={source_global_id} and target "
+                    f"global_id={target_global_id}. Titan returned no "
+                    "qualifying result at "
+                    f"{self.config.titan_sentence_similarity_threshold}%; "
+                    f"scikit-learn similarity={sklearn_score:.2f}%."
+                )
+                continue
+
+            self.logger.info(
+                "Scikit-learn was selected over Titan for "
+                f"source global_id={source_global_id} and target "
+                f"global_id={target_global_id}. Titan "
+                f"similarity={titan_score:.2f}%; scikit-learn "
+                f"similarity={sklearn_score:.2f}%."
+            )
+
+    @staticmethod
+    def _similarity_percentage(distance: float) -> float:
+        """Convert a stored cosine distance into a similarity percentage."""
+
+        return round((1.0 - distance) * 100.0, 2)
 
     def _process_source_sentence_with_error_logging(
         self,
