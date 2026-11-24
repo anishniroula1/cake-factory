@@ -101,7 +101,10 @@ def test_sentence_query_loads_classification_fields_without_filtering_rows(
     sql = str(load_session.scalars.call_args.args[0])
 
     assert records == [sentence_row]
-    assert "word_count" in sql and "is_non_matcher" in sql
+    assert all(
+        column in sql
+        for column in ("sentence_content", "word_count", "is_non_matcher")
+    )
 
 
 def test_source_sentences_are_filtered_once_before_worker_processing(service_config):
