@@ -7,6 +7,7 @@ from doc2vec_completed.opensearch.opensearch_store import TracerOpenSearchStore
 from tests.opensearch.fakes import OpenSearchFake
 
 BULK_PATH = "doc2vec_completed.opensearch.opensearch_helper.helpers.bulk"
+TOKEN_LIMIT_MESSAGE = "400 Bad Request: Too Many input tokens. Max input token: 8192, request input token: 9000"
 
 
 class ClientFake:
@@ -153,6 +154,44 @@ def test_bulk_retries_the_pending_batch_after_a_transport_failure(
     assert len(calls) == 2
 
 
+def test_catalog_bulk_skips_only_model_input_limit_and_retries_throttling(monkeypatch, service_config, custom_logger):
+    calls = []
+
+    def bulk(client, actions, **arguments):
+        calls.append([action["_id"] for action in actions])
+        if len(calls) == 1:
+            return 1, [
+                {"index": {"_id": "over-limit", "status": 424, "error": {
+                    "caused_by": {"message": TOKEN_LIMIT_MESSAGE},
+                }}},
+                {"index": {"_id": "throttled", "status": 500, "error": {
+                    "reason": "Too many tokens, please wait before trying again.",
+                }}},
+            ]
+        return 1, []
+
+    monkeypatch.setattr(BULK_PATH, bulk)
+    monkeypatch.setattr("doc2vec_completed.opensearch.constants.RETRY_SECONDS", 0)
+    store = OpenSearchHelper(ClientFake(), custom_logger)
+
+    assert store.index_sentence_catalog_with_embedding(
+        "catalog", [{"_id": "over-limit"}, {"_id": "throttled"}, {"_id": "ok"}]
+    ) == (2, {"over-limit"})
+    assert calls == [["over-limit", "throttled", "ok"], ["throttled"]]
+
+
+def test_catalog_bulk_returns_no_indexed_documents_when_all_inputs_exceed_limit(monkeypatch, custom_logger):
+    def bulk(client, actions, **arguments):
+        return 0, [{"index": {"_id": "A", "status": 400, "error": {
+            "message": TOKEN_LIMIT_MESSAGE,
+        }}}]
+
+    monkeypatch.setattr(BULK_PATH, bulk)
+    store = OpenSearchHelper(ClientFake(), custom_logger)
+
+    assert store.index_sentence_catalog_with_embedding("catalog", [{"_id": "A"}]) == (0, {"A"})
+
+
 def test_existing_id_lookup_returns_temporary_and_permanent_failures(
     monkeypatch,
     service_config,
@@ -198,7 +237,7 @@ def test_permanent_opensearch_errors_are_not_retried(
     monkeypatch.setattr(BULK_PATH, bad_mapping)
     store = OpenSearchHelper(ClientFake(), custom_logger)
     with pytest.raises(PermanentDataError):
-        store.index_documents("catalog", [{"_id": "A"}], False)
+        store.index_sentence_catalog_with_embedding("catalog", [{"_id": "A"}])
 
     def unauthorized(client, actions, **arguments):
         raise TransportError(401, "unauthorized")

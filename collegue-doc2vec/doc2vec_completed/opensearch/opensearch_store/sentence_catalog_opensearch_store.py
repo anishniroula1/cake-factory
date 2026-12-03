@@ -60,17 +60,16 @@ class SentenceCatalogOpenSearchStore:
         self,
         alias: str,
         documents: list[CatalogDocument],
-    ) -> int:
+    ) -> tuple[int, set[str]]:
         """Index catalog documents and let the pipeline create their vectors.
 
         Input: documents=[{"_id": "key-a", "sentenceContent": "..."}]
-        Output: the number of documents accepted by the embedding pipeline.
+        Output: the indexed count and sentence keys rejected by the input token limit.
         """
 
-        return self.opensearch_helper.index_documents(
+        return self.opensearch_helper.index_sentence_catalog_with_embedding(
             alias,
             documents,
-            needs_embedding=True,
         )
 
     def load_catalog_records_by_sentence_keys(

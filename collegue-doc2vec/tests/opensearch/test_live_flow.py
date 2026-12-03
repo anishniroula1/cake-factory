@@ -170,6 +170,21 @@ def test_live_handler_reports_no_content_without_indexing(
     assert sqs.sent[0]["message_body"]["reason"] == "no_content"
 
 
+def test_live_handler_keeps_occurrence_for_titan_token_limit(service_config, custom_logger):
+    handler, opensearch, sqs = build_handler(service_config, custom_logger, live_document())
+    skipped_key = sentence_key("First sentence.")
+    opensearch.token_limit_keys.add(skipped_key)
+
+    result = handler.process(10)
+
+    assert (result["indexed_count"], sqs.sent[0]["message_body"]["success"]) == (2, True)
+    assert ("catalog-asylee", skipped_key) not in opensearch.catalog_documents
+    assert opensearch.catalog_documents["occurrence", "1"]["sentenceKey"] == skipped_key
+    assert custom_logger.warning_messages == [
+        "Titan input token limit exceeded for global_id=1. Saved the occurrence and skipped catalog indexing."
+    ]
+
+
 def test_live_handler_filters_refugee_rrf_sections_before_splitting(
     service_config,
     custom_logger,

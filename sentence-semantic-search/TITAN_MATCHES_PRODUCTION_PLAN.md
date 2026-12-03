@@ -185,6 +185,12 @@ key into document occurrences:
 The occurrence index does not store sentence text or classification flags.
 Those values remain in `tsp.sentences_vector` and the group catalog.
 
+When Titan rejects an input above the token limit, Doc2Vec keeps its
+PostgreSQL sentence and occurrence, skips the catalog record, and logs the
+`global_id`. Sentence Similarity retries missing catalog keys up to five total
+attempts. It logs each `global_id` whose key is still absent and continues with
+the available vectors. The Doc2Vec warning identifies token-limit rejections.
+
 ### Sentence catalog document
 
 Each group catalog stores one document per unique sentence key:

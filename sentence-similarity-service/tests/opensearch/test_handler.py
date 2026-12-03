@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from similarity_completed.opensearch.handlers import sentence_similarity_handler as handler_module
 from similarity_completed.opensearch.handlers.sentence_similarity_handler import SentenceSimilarityHandler
 from tests.opensearch.fakes import LoggerFake, SessionSequence, SqsFake, opensearch_mock, session_mock
@@ -70,6 +72,40 @@ def test_document_without_eligible_sentences_continues_to_next_queue(service_con
 
     assert result["processed_count"] == 0
     assert len(sqs.sent) == 1
+
+
+@pytest.mark.parametrize("has_other_sentence", [True, False])
+def test_missing_source_catalog_entry_skips_sentence_and_completes_document(
+    service_config, sentence_row, has_other_sentence
+):
+    skipped_key = "b" * 64
+    skipped_sentence = SimpleNamespace(
+        global_id=101, sentence_key=skipped_key, tsp=sentence_row.tsp, word_count=9000,
+        is_non_matcher=False, is_tracer=False, is_form_language=False,
+    )
+    opensearch, router = opensearch_mock(sentence_row.sentence_key, missing_catalog_keys=[skipped_key])
+    rows = [sentence_row, skipped_sentence] if has_other_sentence else [skipped_sentence]
+    sqs = SqsFake()
+    logger = LoggerFake()
+    handler = SentenceSimilarityHandler(
+        service_config, SessionSequence([session_mock(rows=rows), session_mock(execute_value=1)]),
+        opensearch, sqs, logger,
+    )
+
+    result = handler.process_document_sentences(10)
+
+    assert (result["processed_count"], result["saved_relationship_count"]) == (has_other_sentence, has_other_sentence)
+    assert router.semantic_search_count == int(has_other_sentence) and len(sqs.sent) == 1
+    assert any(
+        level == "warning" and "global_id=101." in message and "after 5 lookup attempts" in message
+        for level, message in logger.messages
+    )
+    catalog_lookups = [
+        call.kwargs["body"]["query"]["ids"]["values"]
+        for call in opensearch.search.call_args_list
+        if "ids" in call.kwargs["body"]["query"]
+    ]
+    assert len(catalog_lookups) == 5 and catalog_lookups[1:] == [[skipped_key]] * 4
 
 
 def test_occurrence_readiness_waits_once_and_then_continues(monkeypatch, service_config):

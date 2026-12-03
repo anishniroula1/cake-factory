@@ -53,7 +53,7 @@ class SentenceBatchProcessor:
         """Prepare and save one historical batch in catalog and occurrence indexes.
 
         Input: 30 SentencesVector records for global IDs 3001 through 3030.
-        Output: 30 after all 30 occurrence documents and missing catalog
+        Output: 30 after all 30 occurrences and the supported catalog
         documents are saved.
 
         The method prepares keys and word counts in memory, reuses saved Titan
@@ -79,7 +79,7 @@ class SentenceBatchProcessor:
             wait_seconds=constants.RETRY_SECONDS,
             custom_logger=self.logger,
         )
-        existing_count, saved_vector_count, bedrock_count = self._ensure_catalog_documents(
+        existing_count, saved_vector_count, bedrock_count, token_limit_keys = self._ensure_catalog_documents(
             catalog_alias,
             sentence_vector_records,
             embeddings,
@@ -89,6 +89,7 @@ class SentenceBatchProcessor:
             catalog_alias,
             sentence_vector_records,
             label,
+            token_limit_keys,
         )
         retry_operation(
             f"Save sentence metadata and classifications for {label}",
@@ -102,6 +103,7 @@ class SentenceBatchProcessor:
         occurrence_count = self._index_occurrence_documents(
             sentence_vector_records,
             label,
+            token_limit_keys,
         )
         created_catalog_count = saved_vector_count + bedrock_count
         duplicate_sentence_count = len(sentence_vector_records) - len(classifications)
@@ -138,7 +140,7 @@ class SentenceBatchProcessor:
         )
         document = sentence_vector_records[0].tsp
         catalog_alias = self.select_catalog_alias(document.analysis_group)
-        existing_count, _, bedrock_count = self._ensure_catalog_documents(
+        existing_count, _, bedrock_count, token_limit_keys = self._ensure_catalog_documents(
             catalog_alias,
             sentence_vector_records,
             {},
@@ -148,6 +150,7 @@ class SentenceBatchProcessor:
             catalog_alias,
             sentence_vector_records,
             label,
+            token_limit_keys,
         )
         retry_operation(
             f"Save sentence metadata and classifications for {label}",
@@ -160,6 +163,7 @@ class SentenceBatchProcessor:
         occurrence_count = self._index_occurrence_documents(
             sentence_vector_records,
             label,
+            token_limit_keys,
         )
         duplicate_sentence_count = len(sentence_vector_records) - len(classifications)
         self.logger.info(
@@ -176,17 +180,16 @@ class SentenceBatchProcessor:
         self,
         sentence_vector_records: list[SentencesVector],
         label: str,
-    ) -> dict[str, Classification]:
+    ) -> tuple[dict[str, Classification], set[str]]:
         """Create catalog vectors and classify unsaved live sentences.
 
         Input: 30 in-memory sentence records created after document splitting.
-        Output: classifications mapped by sentence key. No sentences_vector
-        record or occurrence document is written by this method.
+        Output: classifications and the keys rejected by the Titan token limit.
         """
 
         document = sentence_vector_records[0].tsp
         catalog_alias = self.select_catalog_alias(document.analysis_group)
-        existing_count, _, bedrock_count = self._ensure_catalog_documents(
+        existing_count, _, bedrock_count, token_limit_keys = self._ensure_catalog_documents(
             catalog_alias,
             sentence_vector_records,
             {},
@@ -196,6 +199,7 @@ class SentenceBatchProcessor:
             catalog_alias,
             sentence_vector_records,
             label,
+            token_limit_keys,
         )
         self._apply_classifications(sentence_vector_records, classifications)
         duplicate_sentence_count = len(sentence_vector_records) - len(classifications)
@@ -204,12 +208,13 @@ class SentenceBatchProcessor:
             f"Bedrock, {existing_count} reused; {duplicate_sentence_count} "
             "duplicate occurrence(s) reused an already handled sentence key."
         )
-        return classifications
+        return classifications, token_limit_keys
 
     def index_sentence_occurrence_batch(
         self,
         sentence_vector_records: list[SentencesVector],
         label: str,
+        token_limit_keys: set[str],
     ) -> int:
         """Save occurrences after live sentences receive global IDs.
 
@@ -217,7 +222,7 @@ class SentenceBatchProcessor:
         Output: 30 after their occurrence documents are indexed.
         """
 
-        return self._index_occurrence_documents(sentence_vector_records, label)
+        return self._index_occurrence_documents(sentence_vector_records, label, token_limit_keys)
 
     @staticmethod
     def select_catalog_alias(analysis_group: str) -> str:
@@ -243,13 +248,13 @@ class SentenceBatchProcessor:
         sentence_vector_records: list[SentencesVector],
         embeddings: dict[int, list[float]],
         label: str,
-    ) -> tuple[int, int, int]:
+    ) -> tuple[int, int, int, set[str]]:
         """Save only sentence keys that are missing from the selected catalog.
 
         Input: 30 SentencesVector records where 5 keys exist, 10 have saved
         vectors, and 15 require Bedrock vectors.
-        Output: (5, 10, 15), meaning 5 existing keys, 10 saved database
-        vectors, and 15 vectors created through the Bedrock pipeline.
+        Output: (5, 10, 15, set()), including the keys rejected by the Titan
+        input token limit in the final value.
 
         Duplicate sentence keys inside the same worker batch are written only
         once. Every occurrence is saved later, even when its catalog key was a
@@ -285,8 +290,10 @@ class SentenceBatchProcessor:
                 max_attempts=1,
                 custom_logger=self.logger,
             )
+        bedrock_count = 0
+        token_limit_keys: set[str] = set()
         if documents_needing_vectors:
-            retry_operation(
+            bedrock_count, token_limit_keys = retry_operation(
                 f"Create Bedrock vectors in {catalog_alias} for {label}",
                 self.sentence_catalog_opensearch_store.index_with_bedrock,
                 catalog_alias,
@@ -298,7 +305,8 @@ class SentenceBatchProcessor:
         return (
             len(existing_keys),
             len(documents_with_vectors),
-            len(documents_needing_vectors),
+            bedrock_count,
+            token_limit_keys,
         )
 
     def _classify_sentence_batch(
@@ -306,17 +314,20 @@ class SentenceBatchProcessor:
         catalog_alias: str,
         sentence_vector_records: list[SentencesVector],
         label: str,
+        token_limit_keys: set[str],
     ) -> dict[str, Classification]:
         """Return a classification for every unique sentence key.
 
         Input: 30 sentence records containing 25 unique keys.
-        Output: 25 key classifications after missing values are found through
-        the tracer catalog and cached in the sentence catalog.
+        Output: 25 key classifications. Over-limit keys have no vector to
+        classify, so their database flags stay false.
         """
 
         sentence_keys = list(
             dict.fromkeys(
-                record.sentence_key for record in sentence_vector_records
+                record.sentence_key
+                for record in sentence_vector_records
+                if record.sentence_key not in token_limit_keys
             )
         )
         catalog_records = retry_operation(
@@ -335,14 +346,19 @@ class SentenceBatchProcessor:
             )
 
         analysis_group = sentence_vector_records[0].tsp.analysis_group
-        classifications = (
-            self.tracer_filtering_service.classify_with_tracer_and_save_to_sentence_catalog(
-                catalog_alias,
-                catalog_records,
-                analysis_group,
-                label,
+        classifications: dict[str, Classification] = {
+            sentence_key: {"is_non_matcher": False, "is_tracer": False, "is_form_language": False}
+            for sentence_key in token_limit_keys
+        }
+        if catalog_records:
+            classifications.update(
+                self.tracer_filtering_service.classify_with_tracer_and_save_to_sentence_catalog(
+                    catalog_alias,
+                    catalog_records,
+                    analysis_group,
+                    label,
+                )
             )
-        )
         return classifications
 
     @staticmethod
@@ -426,6 +442,7 @@ class SentenceBatchProcessor:
         self,
         sentence_vector_records: list[SentencesVector],
         label: str,
+        token_limit_keys: set[str],
     ) -> int:
         """Build and save every occurrence document for one sentence batch.
 
@@ -434,7 +451,7 @@ class SentenceBatchProcessor:
         """
 
         occurrences = self.sentence_occurrence_opensearch_store.build_documents(
-            sentence_vector_records
+            sentence_vector_records,
         )
         retry_operation(
             f"Write occurrences for {label}",
@@ -444,5 +461,13 @@ class SentenceBatchProcessor:
             max_attempts=1,
             custom_logger=self.logger,
         )
+        if token_limit_keys:
+            # New live sentences get their global IDs before this write.
+            for occurrence in occurrences:
+                if occurrence["sentenceKey"] in token_limit_keys:
+                    self.logger.warning(
+                        f"Titan input token limit exceeded for global_id={occurrence['globalId']}. "
+                        "Saved the occurrence and skipped catalog indexing."
+                    )
         return len(occurrences)
 

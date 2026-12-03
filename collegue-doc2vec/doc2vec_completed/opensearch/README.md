@@ -255,6 +255,10 @@ content and vectors are intentionally kept in the catalog:
 }
 ```
 
+If Titan rejects a sentence because the input exceeds its token limit, Doc2Vec
+still saves the sentence in PostgreSQL and indexes its occurrence. It skips
+the catalog record and logs a warning with the sentence's `global_id`.
+
 The worker writes these aliases:
 
 - `sentence_occurrences`

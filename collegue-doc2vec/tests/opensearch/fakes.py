@@ -100,6 +100,7 @@ class OpenSearchFake:
         self.classification_updates = []
         self.tracer_hits = tracer_hits or []
         self.refresh_alias_calls = []
+        self.token_limit_keys: set[str] = set()
 
     def find_existing_document_ids(self, alias, document_ids):
         self.existing_id_calls.append((alias, document_ids))
@@ -114,6 +115,11 @@ class OpenSearchFake:
             stored.setdefault("sentenceContentVector", [0.1, 0.2])
             self.catalog_documents[(alias, str(document["_id"]))] = stored
         return len(documents)
+
+    def index_sentence_catalog_with_embedding(self, alias, documents):
+        accepted = [document for document in documents if document["_id"] not in self.token_limit_keys]
+        skipped = {document["_id"] for document in documents} & self.token_limit_keys
+        return self.index_documents(alias, accepted, needs_embedding=True), skipped
 
     def load_documents_by_ids(self, alias, document_ids, source_fields):
         documents = {}

@@ -36,9 +36,6 @@ class SentenceOccurrenceOpenSearchStore:
         Input: two SentencesVector records owned by application 1001.
         Output: two occurrence documents containing their global IDs, sentence
         keys, document location, and analysis group.
-
-        Sentence text stays in the catalog. The occurrence keeps only the
-        identity and location fields needed to find that catalog record.
         """
 
         document = sentence_vector_records[0].tsp

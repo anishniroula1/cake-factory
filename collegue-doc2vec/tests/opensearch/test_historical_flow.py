@@ -173,6 +173,28 @@ def test_historical_message_runs_the_complete_ingestion_flow(
     assert len(save_session.executed) == 1
 
 
+def test_historical_message_keeps_occurrence_for_titan_token_limit(
+    service_config, sentence_record, custom_logger,
+):
+    opensearch = OpenSearchFake()
+    opensearch.token_limit_keys.add(sentence_record.sentence_key)
+    sessions = SessionSequence([
+        SessionFake(scalar_value=1),
+        SessionFake(rows=[sentence_record]),
+        SessionFake(),
+        SessionFake(),
+        SessionFake(),
+    ])
+    message = historical_message()
+
+    sqs = run_application(service_config, sessions, opensearch, message, custom_logger)
+
+    occurrence = opensearch.catalog_documents["occurrence", str(sentence_record.global_id)]
+    assert occurrence["sentenceKey"] == sentence_record.sentence_key
+    assert ("catalog-asylee", sentence_record.sentence_key) not in opensearch.catalog_documents
+    assert len(sqs.sent) == 1 and sqs.deleted == [message]
+
+
 def test_temporary_worker_failure_retries_without_losing_the_message(
     service_config,
     sentence_record,

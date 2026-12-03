@@ -4,12 +4,13 @@ import time
 from opensearchpy import OpenSearch, OpenSearchException, TransportError, helpers
 
 from doc2vec_completed.opensearch import constants
-from doc2vec_completed.opensearch.contracts import OpenSearchDocument
+from doc2vec_completed.opensearch.contracts import CatalogDocument, OpenSearchDocument
 from doc2vec_completed.opensearch.errors import PermanentDataError
 from doc2vec_completed.opensearch.retry import safe_error_summary
 from ta_utils.logger.CustomLogger import CustomLogger
 
 RETRYABLE_STATUS_CODES = {408, 424, 425, 429, 500, 502, 503, 504}
+TITAN_TOKEN_LIMIT_MESSAGE = "too many input tokens"
 
 
 class OpenSearchHelper:
@@ -204,8 +205,31 @@ class OpenSearchHelper:
         does not create and charge for the same vectors again.
         """
 
+        indexed_count, _ = self._index_documents(alias, documents, needs_embedding)
+        return indexed_count
+
+    def index_sentence_catalog_with_embedding(
+        self, alias: str, documents: list[CatalogDocument],
+    ) -> tuple[int, set[str]]:
+        """Return the indexed count and IDs rejected by the Titan input token limit."""
+
+        return self._index_documents(
+            alias, documents, needs_embedding=True, skip_input_token_limit=True,
+        )
+
+    def _index_documents(
+        self,
+        alias: str,
+        documents: list[OpenSearchDocument],
+        needs_embedding: bool,
+        *,
+        skip_input_token_limit: bool = False,
+    ) -> tuple[int, set[str]]:
+        """Write each item, retry temporary failures, and report any allowed skips."""
+
+        token_limit_skipped_ids: set[str] = set()
         if not documents:
-            return 0
+            return 0, token_limit_skipped_ids
 
         bulk_arguments = {
             "chunk_size": constants.OPENSEARCH_BATCH_SIZE,
@@ -263,14 +287,17 @@ class OpenSearchHelper:
                         f"OpenSearch bulk write to {alias} succeeded on attempt "
                         f"{attempt}."
                     )
-                return len(documents)
+                return len(documents) - len(token_limit_skipped_ids), token_limit_skipped_ids
 
-            # Keep only documents rejected by a temporary status. Documents
-            # already accepted by OpenSearch must not call Bedrock again.
+            # Retry only temporary failures. Accepted items and over-limit
+            # inputs do not need another Bedrock request.
             pending_documents = self._retryable_documents(
                 failures,
                 pending_documents,
+                token_limit_skipped_ids if skip_input_token_limit else None,
             )
+            if not pending_documents:
+                return len(documents) - len(token_limit_skipped_ids), token_limit_skipped_ids
             self._prepare_bulk_retry(
                 alias,
                 attempt,
@@ -317,23 +344,33 @@ class OpenSearchHelper:
         self,
         failures: list,
         documents: list[OpenSearchDocument],
+        token_limit_skipped_ids: set[str] | None = None,
     ) -> list[OpenSearchDocument]:
         """Return failed documents when every failure can be retried.
 
         Input: document A succeeds and document B returns status 503.
         Output: [document B]
 
-        A permanent status such as 400 raises an error immediately because
-        another request cannot fix a rejected mapping or request.
+        Only the sentence catalog opts into collecting token-limit failures.
+        Other permanent failures raise immediately.
         """
 
         failed_ids = set()
+        submitted_ids = {str(document["_id"]) for document in documents}
         for failure in failures:
             operation = next(iter(failure.values()))
             status = int(operation.get("status", 0))
             document_id = operation.get("_id")
-            if status not in RETRYABLE_STATUS_CODES or document_id is None:
-                error_details = operation.get("error")
+            error_details = operation.get("error")
+            if document_id is None or str(document_id) not in submitted_ids:
+                raise PermanentDataError("OpenSearch reported a bulk failure without a matching document ID.")
+            if (
+                token_limit_skipped_ids is not None
+                and self._is_input_token_limit_error(status, error_details)
+            ):
+                token_limit_skipped_ids.add(str(document_id))
+                continue
+            if status not in RETRYABLE_STATUS_CODES:
                 error_type = (
                     error_details.get("type", "unknown")
                     if isinstance(error_details, dict)
@@ -347,6 +384,30 @@ class OpenSearchHelper:
         return [
             document for document in documents if str(document["_id"]) in failed_ids
         ]
+
+    @staticmethod
+    def _is_input_token_limit_error(status: int, error: object) -> bool:
+        """Recognize Titan's HTTP 400 input-token rejection for one bulk item."""
+
+        if status == 400:
+            return OpenSearchHelper._has_error_message(error, TITAN_TOKEN_LIMIT_MESSAGE)
+        if status == 424 or 500 <= status < 600:
+            # OpenSearch may wrap the underlying Bedrock response in an ingest error.
+            return OpenSearchHelper._has_error_message(error, f"400 bad request: {TITAN_TOKEN_LIMIT_MESSAGE}")
+        return False
+
+    @staticmethod
+    def _has_error_message(error: object, expected: str) -> bool:
+        """Look for a case-insensitive phrase in the bulk item's error details."""
+
+        if isinstance(error, dict):
+            return any(
+                OpenSearchHelper._has_error_message(error.get(field), expected)
+                for field in ("reason", "message", "Message", "caused_by", "root_cause", "error", "Error")
+            )
+        if isinstance(error, list):
+            return any(OpenSearchHelper._has_error_message(cause, expected) for cause in error)
+        return isinstance(error, str) and expected in error.casefold()
 
     def _start_embedding_cooldown(self) -> None:
         """Start a shared pause after the embedding service throttles a write."""

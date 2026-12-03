@@ -25,9 +25,9 @@ class SentenceCatalogOpenSearchStore:
         Output: {"abc123": {"sentence_key": "abc123", "vector": [...]},
         "def456": {...}}
 
-        Duplicate keys are loaded once. A missing document or vector raises a
-        retryable error because a recent catalog refresh may still be becoming
-        visible.
+        Duplicate keys are loaded once. Missing documents are left out so the
+        handler can retry their keys. An incomplete search response or a catalog
+        document without a vector is a retryable error.
         """
 
         unique_sentence_keys = list(dict.fromkeys(sentence_keys))
@@ -54,26 +54,19 @@ class SentenceCatalogOpenSearchStore:
                     "query": {"ids": {"values": sentence_key_batch}},
                 },
             )
+            if search_response.get("timed_out") or search_response.get("_shards", {}).get("failed"):
+                raise CatalogNotReadyError("OpenSearch returned an incomplete source catalog response")
             for catalog_hit in search_response["hits"]["hits"]:
                 catalog_source = catalog_hit.get("_source", {})
                 vector_value = catalog_source.get(constants.VECTOR_FIELD)
                 if vector_value is None:
-                    continue
+                    raise CatalogNotReadyError("A source catalog document has no vector")
                 sentence_key = catalog_source["sentenceKey"]
                 catalog_records[sentence_key] = {
                     "sentence_key": sentence_key,
                     "vector": read_catalog_vector(vector_value, constants.VECTOR_DIMENSION),
                 }
 
-        missing_sentence_keys = [
-            sentence_key
-            for sentence_key in unique_sentence_keys
-            if sentence_key not in catalog_records
-        ]
-        if missing_sentence_keys:
-            raise CatalogNotReadyError(
-                f"{len(missing_sentence_keys)} source catalog vector(s) are not visible yet"
-            )
         return catalog_records
 
     def search_matching_sentence_keys_by_vector(

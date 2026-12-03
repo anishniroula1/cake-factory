@@ -1,6 +1,7 @@
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from itertools import repeat
 from time import perf_counter
 
 from sqlalchemy.orm import Session
@@ -99,7 +100,7 @@ class LiveHandler:
                 return completed_result
             if document is None:
                 return None
-            classifications = self._create_catalog_and_classify_new_sentences(
+            classifications, token_limit_keys = self._create_catalog_and_classify_new_sentences(
                 sentence_vector_records
             )
             sentence_vector_records = self._insert_classified_document_sentences(
@@ -107,7 +108,7 @@ class LiveHandler:
                 sentence_vector_records,
                 classifications,
             )
-            indexed = self._index_sentence_occurrences(sentence_vector_records)
+            indexed = self._index_sentence_occurrences(sentence_vector_records, token_limit_keys)
 
         catalog_alias = self.batch_processor.select_catalog_alias(
             document.analysis_group
@@ -397,12 +398,11 @@ class LiveHandler:
     def _create_catalog_and_classify_new_sentences(
         self,
         sentence_vector_records: list[SentencesVector],
-    ) -> dict[str, Classification]:
+    ) -> tuple[dict[str, Classification], set[str]]:
         """Create vectors and classifications before inserting live sentences.
 
         Input: 65 unsaved records created by sentence splitting.
-        Output: classifications for every unique sentence key after three
-        worker batches complete.
+        Output: classifications and over-limit sentence keys from all worker batches.
         """
 
         worker_batches = list(
@@ -422,14 +422,16 @@ class LiveHandler:
             )
 
         classifications: dict[str, Classification] = {}
-        for classification_batch in batch_classifications:
+        token_limit_keys: set[str] = set()
+        for classification_batch, skipped_keys in batch_classifications:
             classifications.update(classification_batch)
-        return classifications
+            token_limit_keys.update(skipped_keys)
+        return classifications, token_limit_keys
 
     def _create_catalog_and_classify_new_sentence_batch(
         self,
         sentence_vector_records: list[SentencesVector],
-    ) -> dict[str, Classification]:
+    ) -> tuple[dict[str, Classification], set[str]]:
         """Prepare one unsaved sentence batch for the database insert."""
 
         label = (
@@ -445,6 +447,7 @@ class LiveHandler:
     def _index_sentence_occurrences(
         self,
         sentence_vector_records: list[SentencesVector],
+        token_limit_keys: set[str],
     ) -> int:
         """Index occurrences after PostgreSQL assigns their global IDs."""
 
@@ -459,12 +462,14 @@ class LiveHandler:
                 executor.map(
                     self._index_sentence_occurrence_batch,
                     worker_batches,
+                    repeat(token_limit_keys),
                 )
             )
 
     def _index_sentence_occurrence_batch(
         self,
         sentence_vector_records: list[SentencesVector],
+        token_limit_keys: set[str],
     ) -> int:
         """Save one occurrence batch using its assigned global IDs."""
 
@@ -476,6 +481,7 @@ class LiveHandler:
         return self.batch_processor.index_sentence_occurrence_batch(
             sentence_vector_records,
             label,
+            token_limit_keys,
         )
 
     def _send_sqs_message(

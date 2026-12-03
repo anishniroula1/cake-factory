@@ -1,7 +1,7 @@
 import pytest
 
 from similarity_completed.opensearch import constants
-from similarity_completed.opensearch.errors import PermanentDataError
+from similarity_completed.opensearch.errors import CatalogNotReadyError, PermanentDataError
 from similarity_completed.opensearch.opensearch_store import OccurrenceOpenSearchStore, SentenceCatalogOpenSearchStore
 from similarity_completed.opensearch.utill.catalog import select_catalog_alias
 from similarity_completed.opensearch.utill.score import cosine_distance, cosine_similarity, minimum_opensearch_score
@@ -55,7 +55,6 @@ def test_catalog_records_load_vectors(service_config):
                                 "sentenceContentVector": [0.25, 0.75],
                             },
                         },
-                        {"_id": "missing-vector", "_source": {}},
                     ]
                 }
             }
@@ -66,6 +65,19 @@ def test_catalog_records_load_vectors(service_config):
 
     assert records[sentence_key]["vector"] == pytest.approx([0.25, 0.75])
     assert store.load_catalog_records_by_sentence_keys("catalog-asylee", []) == {}
+
+
+@pytest.mark.parametrize("response", [
+    {"hits": {"hits": [{"_id": "a", "_source": {"sentenceKey": "a"}}]}},
+    {"timed_out": True, "hits": {"hits": []}},
+    {"_shards": {"failed": 1}, "hits": {"hits": []}},
+])
+def test_incomplete_catalog_results_are_retryable(service_config, response):
+    client = Client([response])
+    with pytest.raises(CatalogNotReadyError):
+        SentenceCatalogOpenSearchStore(service_config, client).load_catalog_records_by_sentence_keys(
+            "catalog-asylee", ["a"]
+        )
 
 
 def test_catalog_matches_reads_all_pages_and_keeps_exact_key(service_config):

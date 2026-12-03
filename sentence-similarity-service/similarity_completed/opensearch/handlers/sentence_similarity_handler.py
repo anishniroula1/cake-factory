@@ -18,7 +18,7 @@ from similarity_completed.opensearch.contracts import (
     TspId,
 )
 from similarity_completed.opensearch.db_store import SentenceVectorDBStore, TitanMatchesDBStore
-from similarity_completed.opensearch.errors import QueueSendError
+from similarity_completed.opensearch.errors import CatalogNotReadyError, QueueSendError
 from similarity_completed.opensearch.opensearch_store import OccurrenceOpenSearchStore, SentenceCatalogOpenSearchStore
 from similarity_completed.opensearch.retry import retry_operation, safe_error_summary
 from similarity_completed.opensearch.utill.catalog import select_catalog_alias
@@ -60,7 +60,8 @@ class SentenceSimilarityHandler:
         "matched_sentence_count": 20, "saved_relationship_count": 125}. In
         this example, 10 source rows were excluded before worker processing.
 
-        The method returns None when occurrence or catalog data is not ready.
+        The method returns None when the occurrence index is not ready.
+        Source keys that are still missing after the catalog lookup attempts are skipped.
         """
 
         started_at = perf_counter()
@@ -81,16 +82,15 @@ class SentenceSimilarityHandler:
             catalog_alias = select_catalog_alias(
                 eligible_source_sentences[0].tsp.analysis_group
             )
-            source_catalog_records = retry_operation(
-                "Load source catalog vectors",
-                self.sentence_catalog_open_search_store.load_catalog_records_by_sentence_keys,
+            source_catalog_records = self._load_source_catalog_records(
                 catalog_alias,
-                [record.sentence_key for record in eligible_source_sentences],
-                wait_seconds=constants.RETRY_SECONDS,
-                max_attempts=5,
-                custom_logger=self.logger,
+                eligible_source_sentences,
             )
+            eligible_source_sentences = [
+                record for record in eligible_source_sentences if record.sentence_key in source_catalog_records
+            ]
 
+        if eligible_source_sentences:
             self.logger.info(
                 f"Processing {len(eligible_source_sentences)} eligible source "
                 "sentence(s); "
@@ -202,6 +202,45 @@ class SentenceSimilarityHandler:
             "matched_sentence_count": matched_sentence_count,
             "saved_relationship_count": saved_relationship_count,
         }
+
+    def _load_source_catalog_records(
+        self, catalog_alias: str, eligible_source_sentences: list[SentencesVector]
+    ) -> dict[str, CatalogRecord]:
+        """Load source vectors and retry keys that are missing from the catalog.
+        Log each sentence whose key is still absent after five lookup attempts.
+        """
+
+        sentence_keys = list(dict.fromkeys(record.sentence_key for record in eligible_source_sentences))
+        catalog_records: dict[str, CatalogRecord] = {}
+        max_attempts = 5
+        attempt = 0
+
+        def load_missing_records() -> None:
+            nonlocal attempt
+            attempt += 1
+            missing_keys = [key for key in sentence_keys if key not in catalog_records]
+            loaded_records = self.sentence_catalog_open_search_store.load_catalog_records_by_sentence_keys(
+                catalog_alias, missing_keys
+            )
+            catalog_records.update(loaded_records)
+            missing_count = len(sentence_keys) - len(catalog_records)
+            if missing_count and attempt < max_attempts:
+                raise CatalogNotReadyError(f"{missing_count} source catalog vector(s) are missing")
+
+        retry_operation(
+            "Load source catalog vectors",
+            load_missing_records,
+            wait_seconds=constants.RETRY_SECONDS,
+            max_attempts=max_attempts,
+            custom_logger=self.logger,
+        )
+        for record in eligible_source_sentences:
+            if record.sentence_key not in catalog_records:
+                self.logger.warning(
+                    f"Skipping similarity matching for global_id={record.global_id}. "
+                    f"The source catalog entry is missing after {max_attempts} lookup attempts."
+                )
+        return catalog_records
 
     def _load_all_document_sentences(
         self,
