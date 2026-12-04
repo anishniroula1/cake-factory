@@ -37,7 +37,7 @@ def test_score_conversion_and_catalog_selection(service_config):
         select_catalog_alias("unknown")
 
 
-def test_catalog_records_load_vectors(service_config):
+def test_catalog_records_load_text_and_vectors(service_config):
     sentence_key = "a" * 64
     client = Client(
         [
@@ -48,6 +48,7 @@ def test_catalog_records_load_vectors(service_config):
                             "_id": sentence_key,
                             "_source": {
                                 "sentenceKey": sentence_key,
+                                "sentenceContent": "They traveled to the city.",
                                 "wordCount": 5,
                                 "isNonMatcher": False,
                                 "isTracer": False,
@@ -63,12 +64,17 @@ def test_catalog_records_load_vectors(service_config):
     store = SentenceCatalogOpenSearchStore(service_config, client)
     records = store.load_catalog_records_by_sentence_keys("catalog-asylee", [sentence_key, sentence_key])
 
-    assert records[sentence_key]["vector"] == pytest.approx([0.25, 0.75])
+    assert records[sentence_key] == {
+        "sentence_key": sentence_key,
+        "sentence_content": "They traveled to the city.",
+        "vector": pytest.approx([0.25, 0.75]),
+    }
     assert store.load_catalog_records_by_sentence_keys("catalog-asylee", []) == {}
 
 
 @pytest.mark.parametrize("response", [
     {"hits": {"hits": [{"_id": "a", "_source": {"sentenceKey": "a"}}]}},
+    {"hits": {"hits": [{"_id": "a", "_source": {"sentenceKey": "a", "sentenceContentVector": [0.25, 0.75]}}]}},
     {"timed_out": True, "hits": {"hits": []}},
     {"_shards": {"failed": 1}, "hits": {"hits": []}},
 ])

@@ -1,30 +1,61 @@
 from types import SimpleNamespace
 
 import pytest
+from opensearchpy.exceptions import RequestError
 
 from similarity_completed.opensearch.errors import PermanentDataError
 from similarity_completed.opensearch.handlers.sentence_similarity_handler import SentenceSimilarityHandler
 from tests.opensearch.fakes import LoggerFake, SessionSequence, SqsFake, opensearch_mock, session_mock
 
 
-def source_record(sentence_key):
-    return {"sentence_key": sentence_key, "vector": [0.1, 0.2]}
-
-
 def test_eligible_sentence_searches_catalog_and_expands_occurrences(service_config, sentence_row):
     opensearch, router = opensearch_mock(sentence_row.sentence_key)
+    sessions = SessionSequence([session_mock(rows=[sentence_row]), session_mock(execute_value=1)])
     handler = SentenceSimilarityHandler(
-        service_config, SessionSequence([]), opensearch, SqsFake(), LoggerFake()
+        service_config, sessions, opensearch, SqsFake(), LoggerFake()
     )
 
-    result = handler._process_source_sentence(
-        sentence_row,
-        "catalog-asylee",
-        source_record(sentence_row.sentence_key),
-    )
+    result = handler.process_document_sentences(10)
 
-    assert len(result["match_relationships"]) == 1
-    assert router.semantic_search_count == 1
+    bm25_query = next(
+        call.kwargs["body"]["query"]["bool"]["must"][0]["match"]["sentenceContent"]["query"]
+        for call in opensearch.search.call_args_list
+        if call.kwargs["index"] == "catalog-asylee" and "bool" in call.kwargs["body"]["query"]
+    )
+    assert bm25_query == "The applicant traveled to the city."
+    assert (result["saved_relationship_count"], router.semantic_search_count) == (1, 1)
+
+
+def test_bm25_clause_limit_keeps_titan_matches_and_completes_document(service_config, sentence_row):
+    opensearch, router = opensearch_mock(sentence_row.sentence_key)
+    sqs = SqsFake()
+    logger = LoggerFake()
+    bm25_attempts = 0
+
+    def search(**request):
+        nonlocal bm25_attempts
+        if request["index"] == "catalog-asylee" and "bool" in request["body"]["query"]:
+            bm25_attempts += 1
+            raise RequestError(
+                400,
+                "search_phase_execution_exception",
+                {
+                    "error": {
+                        "type": "search_phase_execution_exception",
+                        "failed_shards": [{"reason": {"type": "too_many_clauses"}}],
+                    }
+                },
+            )
+        return router.search(**request)
+
+    opensearch.search.side_effect = search
+    sessions = SessionSequence([session_mock(rows=[sentence_row]), session_mock(execute_value=1)])
+    handler = SentenceSimilarityHandler(service_config, sessions, opensearch, sqs, logger)
+
+    result = handler.process_document_sentences(10)
+
+    assert (bm25_attempts, result["saved_relationship_count"], len(sqs.sent)) == (1, 1, 1)
+    assert any(level == "warning" and "clause limit for global_id=100" in message for level, message in logger.messages)
 
 
 def test_titan_and_sklearn_matches_use_the_better_distance(service_config):
@@ -139,10 +170,7 @@ def test_sentence_query_loads_classification_fields_without_filtering_rows(
     sql = str(load_session.scalars.call_args.args[0])
 
     assert records == [sentence_row]
-    assert all(
-        column in sql
-        for column in ("sentence_content", "word_count", "is_non_matcher")
-    )
+    assert "word_count" in sql and "is_non_matcher" in sql and "sentence_content" not in sql
 
 
 def test_source_sentences_are_filtered_once_before_worker_processing(service_config):

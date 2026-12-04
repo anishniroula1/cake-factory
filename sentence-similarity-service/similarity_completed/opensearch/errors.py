@@ -8,6 +8,10 @@ class PermanentDataError(CriticalProcessingError):
     """Report data that retrying cannot repair."""
 
 
+class BM25ClauseLimitError(PermanentDataError):
+    """Report a BM25 query that exceeded the OpenSearch clause limit."""
+
+
 class OperationFailedError(CriticalProcessingError):
     """Report an external operation that exhausted its retries."""
 

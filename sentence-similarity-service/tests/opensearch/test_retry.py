@@ -1,5 +1,5 @@
 import pytest
-from opensearchpy.exceptions import TransportError
+from opensearchpy.exceptions import RequestError
 from sqlalchemy.exc import IntegrityError
 
 from similarity_completed.opensearch.errors import OperationFailedError, PermanentDataError
@@ -71,9 +71,16 @@ def test_database_error_summary_keeps_cause_without_sql_or_parameters():
     assert "large-input" not in summary
 
 
-def test_transport_error_summary_includes_status_and_reason_only():
-    error = TransportError(429, "too_many_requests", {"private": "response-body"})
+def test_opensearch_error_uses_the_client_message():
+    error = RequestError(
+        400,
+        "search_phase_execution_exception",
+        {
+            "error": {
+                "type": "search_phase_execution_exception",
+                "root_cause": [{"type": "too_many_clauses", "reason": "maxClauseCount is set to 1024"}],
+            }
+        },
+    )
 
-    summary = safe_error_summary(error)
-
-    assert summary == "TransportError (status_code=429, reason=too_many_requests)"
+    assert safe_error_summary(error) == str(error)

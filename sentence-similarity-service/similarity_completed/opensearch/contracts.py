@@ -28,6 +28,7 @@ class NextQueueMessage(TypedDict):
 
 class CatalogRecord(TypedDict):
     sentence_key: str
+    sentence_content: str
     vector: list[float]
 
 

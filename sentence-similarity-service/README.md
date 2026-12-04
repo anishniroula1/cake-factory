@@ -21,10 +21,10 @@ For each SQS message, the service:
 4. Reports the total, eligible, short-sentence, non-matcher, tracer, and
    form-language counts. Only eligible rows continue.
 5. Uses the document's `analysis_group` to select the Asylee or Refugee catalog.
-6. Loads the available source vectors from that catalog by `sentenceKey`.
-   The service logs the `global_id` of each missing entry and matches the
-   available vectors. Failed or incomplete catalog lookups get up to five
-   attempts with a five-second wait between attempts.
+6. Loads the available source text and vectors together from that catalog by
+   `sentenceKey`. The service logs the `global_id` of each missing entry and
+   matches the available records. Failed or incomplete catalog lookups get up
+   to five attempts with a five-second wait between attempts.
 7. Processes up to 30 eligible source sentences at the same time.
    Progress logs group the submitted work into 30-sentence ranges and show the
    starting and ending `global_id`. A failed worker logs its exact source
@@ -89,6 +89,9 @@ The service searches the catalog in two ways:
   80% of the best BM25 score and compares their text with a 512-feature
   scikit-learn `HashingVectorizer`. A scikit-learn cosine result of 60% or more
   is accepted.
+
+If OpenSearch rejects a BM25 query for exceeding the clause limit, the service
+logs the source `global_id` and uses the Titan results for that sentence.
 
 A target found by either path continues to occurrence expansion. Titan must
 pass `TITAN_SENTENCE_SIMILARITY_THRESHOLD`, while scikit-learn must pass

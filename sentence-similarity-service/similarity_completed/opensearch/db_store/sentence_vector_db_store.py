@@ -35,7 +35,6 @@ class SentenceVectorDBStore:
                         SentencesVector.global_id,
                         SentencesVector.tsp_id,
                         SentencesVector.sentence_key,
-                        SentencesVector.sentence_content,
                         SentencesVector.word_count,
                         SentencesVector.is_non_matcher,
                         SentencesVector.is_tracer,

@@ -17,7 +17,7 @@ from similarity_completed.opensearch.contracts import (
     TspId,
 )
 from similarity_completed.opensearch.db_store import SentenceVectorDBStore, TitanMatchesDBStore
-from similarity_completed.opensearch.errors import PermanentDataError, QueueSendError
+from similarity_completed.opensearch.errors import BM25ClauseLimitError, PermanentDataError, QueueSendError
 from similarity_completed.opensearch.opensearch_store import OccurrenceOpenSearchStore, SentenceCatalogOpenSearchStore
 from similarity_completed.opensearch.retry import retry_operation, safe_error_summary
 from similarity_completed.opensearch.utill.catalog import select_catalog_alias
@@ -207,12 +207,12 @@ class SentenceSimilarityHandler:
     def _load_source_catalog_records(
         self, catalog_alias: str, eligible_source_sentences: list[SentencesVector]
     ) -> dict[str, CatalogRecord]:
-        """Load available source vectors from the document's catalog and log
+        """Load source text and vectors from the document's catalog and log
         the global ID of each sentence whose key is absent.
         """
 
         catalog_records = retry_operation(
-            "Load source catalog vectors",
+            "Load source catalog text and vectors",
             self.sentence_catalog_open_search_store.load_catalog_records_by_sentence_keys,
             catalog_alias,
             [record.sentence_key for record in eligible_source_sentences],
@@ -314,7 +314,7 @@ class SentenceSimilarityHandler:
 
         Input: source_sentence.global_id=39205,
         catalog_alias="sentence_semantic_catalog_asylee", and a source_catalog_record
-        containing a 512-value vector.
+        containing the sentence text and a 512-value vector.
         Output: {"match_relationships": [{...}]}
         """
 
@@ -327,15 +327,22 @@ class SentenceSimilarityHandler:
             wait_seconds=constants.RETRY_SECONDS,
             custom_logger=self.logger,
         )
-        bm25_sentence_key_distances = retry_operation(
-            f"Search BM25 catalog for source global_id={source_sentence.global_id}",
-            self.sentence_catalog_open_search_store.search_matching_sentence_keys_by_bm25_and_sklearn,
-            catalog_alias,
-            source_sentence.sentence_key,
-            source_sentence.sentence_content,
-            wait_seconds=constants.RETRY_SECONDS,
-            custom_logger=self.logger,
-        )
+        try:
+            bm25_sentence_key_distances = retry_operation(
+                f"Search BM25 catalog {catalog_alias} for source global_id={source_sentence.global_id}",
+                self.sentence_catalog_open_search_store.search_matching_sentence_keys_by_bm25_and_sklearn,
+                catalog_alias,
+                source_sentence.sentence_key,
+                source_catalog_record["sentence_content"],
+                wait_seconds=constants.RETRY_SECONDS,
+                custom_logger=self.logger,
+            )
+        except BM25ClauseLimitError:
+            self.logger.warning(
+                f"BM25 query exceeded the OpenSearch clause limit for global_id={source_sentence.global_id} "
+                f"in {catalog_alias}. Using Titan matches for this sentence."
+            )
+            bm25_sentence_key_distances = {}
         sentence_key_distances, sklearn_selected_scores = (
             self._merge_sentence_key_distances(
                 sentence_key_distances,

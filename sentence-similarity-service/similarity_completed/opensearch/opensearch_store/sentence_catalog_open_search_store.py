@@ -1,10 +1,14 @@
+from opensearchpy.exceptions import RequestError
+
 from similarity_completed.opensearch import constants
 from similarity_completed.opensearch.config import Config
 from similarity_completed.opensearch.contracts import CatalogRecord
-from similarity_completed.opensearch.errors import CatalogNotReadyError
+from similarity_completed.opensearch.errors import BM25ClauseLimitError, CatalogNotReadyError
 from similarity_completed.opensearch.utill.score import cosine_distance, minimum_opensearch_score
 from similarity_completed.opensearch.utill.sentence_text_similarity import SentenceTextSimilarity
 from similarity_completed.opensearch.utill.vector import read_catalog_vector, validate_vector
+
+BM25_CLAUSE_LIMIT_ERROR_TYPES = ("too_many_clauses", "too_many_nested_clauses")
 
 
 class SentenceCatalogOpenSearchStore:
@@ -18,16 +22,17 @@ class SentenceCatalogOpenSearchStore:
     def load_catalog_records_by_sentence_keys(
         self, catalog_alias: str, sentence_keys: list[str]
     ) -> dict[str, CatalogRecord]:
-        """Load numeric vectors for unique source sentence keys.
+        """Load sentence text and numeric vectors for unique source keys.
 
         Input: catalog_alias="sentence_semantic_catalog_asylee",
         sentence_keys=["abc123", "def456", "abc123"]
-        Output: {"abc123": {"sentence_key": "abc123", "vector": [...]},
+        Output: {"abc123": {"sentence_key": "abc123",
+        "sentence_content": "They traveled to the city.", "vector": [...]},
         "def456": {...}}
 
         Duplicate keys are loaded once. The result includes only existing
-        catalog records. An incomplete search response or a catalog record
-        without a vector is a retryable error.
+        catalog records. Incomplete responses and records missing text or
+        vectors are retried.
         """
 
         unique_sentence_keys = list(dict.fromkeys(sentence_keys))
@@ -46,6 +51,7 @@ class SentenceCatalogOpenSearchStore:
                     "track_total_hits": False,
                     "_source": [
                         "sentenceKey",
+                        "sentenceContent",
                         constants.VECTOR_FIELD,
                     ],
                     "query": {"ids": {"values": sentence_key_batch}},
@@ -58,9 +64,13 @@ class SentenceCatalogOpenSearchStore:
                 vector_value = catalog_source.get(constants.VECTOR_FIELD)
                 if vector_value is None:
                     raise CatalogNotReadyError("A source catalog document has no vector")
+                sentence_content = catalog_source.get("sentenceContent")
+                if not isinstance(sentence_content, str) or not sentence_content.strip():
+                    raise CatalogNotReadyError("A source catalog document has no sentenceContent")
                 sentence_key = catalog_source["sentenceKey"]
                 catalog_records[sentence_key] = {
                     "sentence_key": sentence_key,
+                    "sentence_content": sentence_content,
                     "vector": read_catalog_vector(vector_value, constants.VECTOR_DIMENSION),
                 }
 
@@ -175,6 +185,9 @@ class SentenceCatalogOpenSearchStore:
         BM25 applies the configured term and score percentage. Scikit-learn
         then applies its configured cosine threshold. Search-after reads all
         qualifying pages, so the page size is not a total-result limit.
+
+        Raises:
+            BM25ClauseLimitError: If OpenSearch rejects the query's clause count.
         """
 
         sentence_key_distances: dict[str, float] = {}
@@ -182,13 +195,16 @@ class SentenceCatalogOpenSearchStore:
         maximum_score = None
 
         while True:
-            search_response = self.client.search(
-                index=catalog_alias,
-                body=self._bm25_search_body(
-                    source_sentence_content,
-                    search_after,
-                ),
-            )
+            try:
+                search_response = self.client.search(
+                    index=catalog_alias,
+                    body=self._bm25_search_body(source_sentence_content, search_after),
+                )
+            except RequestError as error:
+                if self._is_bm25_clause_limit_error(error):
+                    raise BM25ClauseLimitError("BM25 query exceeded the OpenSearch clause limit") from None
+                raise
+
             page = self._read_bm25_candidate_page(
                 search_response,
                 source_sentence_key,
@@ -221,6 +237,35 @@ class SentenceCatalogOpenSearchStore:
             search_after = page["next_search_after"]
             if search_after is None:
                 return sentence_key_distances
+
+    @staticmethod
+    def _is_bm25_clause_limit_error(error: RequestError) -> bool:
+        """Check for a clause-limit error in the response or its nested causes."""
+
+        if error.error in BM25_CLAUSE_LIMIT_ERROR_TYPES:
+            return True
+
+        error_info = error.info
+        if not isinstance(error_info, dict):
+            return False
+
+        causes = [error_info.get("error")]
+        while causes:
+            cause = causes.pop()
+            if not isinstance(cause, dict):
+                continue
+            if cause.get("type") in BM25_CLAUSE_LIMIT_ERROR_TYPES:
+                return True
+
+            causes.append(cause.get("caused_by"))
+            root_causes = cause.get("root_cause")
+            if isinstance(root_causes, list):
+                causes.extend(root_causes)
+            failed_shards = cause.get("failed_shards")
+            if isinstance(failed_shards, list):
+                causes.extend(shard.get("reason") for shard in failed_shards if isinstance(shard, dict))
+
+        return False
 
     def _bm25_search_body(
         self,
