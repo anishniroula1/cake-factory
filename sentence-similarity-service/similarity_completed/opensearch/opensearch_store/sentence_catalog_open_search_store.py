@@ -25,9 +25,9 @@ class SentenceCatalogOpenSearchStore:
         Output: {"abc123": {"sentence_key": "abc123", "vector": [...]},
         "def456": {...}}
 
-        Duplicate keys are loaded once. Missing documents are left out so the
-        handler can retry their keys. An incomplete search response or a catalog
-        document without a vector is a retryable error.
+        Duplicate keys are loaded once. The result includes only existing
+        catalog records. An incomplete search response or a catalog record
+        without a vector is a retryable error.
         """
 
         unique_sentence_keys = list(dict.fromkeys(sentence_keys))
@@ -36,9 +36,6 @@ class SentenceCatalogOpenSearchStore:
         batch_size = constants.OPENSEARCH_TERMS_BATCH_SIZE
         for offset in range(0, len(unique_sentence_keys), batch_size):
             sentence_key_batch = unique_sentence_keys[offset : offset + batch_size]
-            if not sentence_key_batch:
-                continue
-
             # IVF-SQ16 changes the internal search representation, not the
             # numeric vector kept in the document source. Read that array
             # directly so this flow does not depend on binary doc-value support.

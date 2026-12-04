@@ -187,9 +187,9 @@ Those values remain in `tsp.sentences_vector` and the group catalog.
 
 When Titan rejects an input above the token limit, Doc2Vec keeps its
 PostgreSQL sentence and occurrence, skips the catalog record, and logs the
-`global_id`. Sentence Similarity retries missing catalog keys up to five total
-attempts. It logs each `global_id` whose key is still absent and continues with
-the available vectors. The Doc2Vec warning identifies token-limit rejections.
+`global_id`. Sentence Similarity logs each `global_id` whose key is missing from
+the catalog and continues with the available vectors. The Doc2Vec warning
+identifies token-limit rejections.
 
 ### Sentence catalog document
 
@@ -310,12 +310,12 @@ already saved all three flags in the catalog and `sentences_vector`.
 ### Processing steps
 
 1. Receive one `tsp_id` from SQS.
-2. Check that at least one occurrence is searchable. If not, wait 30 seconds and check once more.
+2. Check for occurrences for the document. A result of zero stops processing and leaves the SQS message available for redelivery.
 3. Load all document sentence rows from PostgreSQL in pages of 1,000.
 4. Exclude sources with fewer than five words or any true classification flag.
 5. Select the Asylee or Refugee catalog from the document's analysis group.
-6. Load all source catalog vectors. A missing catalog record raises a retryable readiness error.
-7. Use `retry_operation` for at most five catalog-load attempts with five seconds between attempts.
+6. Load available source vectors from the selected catalog. Log the `global_id` of each missing catalog entry and match the available vectors.
+7. Retry failed or incomplete catalog lookups for up to five attempts, with five seconds between attempts.
 8. Group source work in 30-sentence progress batches and process with up to 60 worker threads.
 9. Search the selected catalog at 76% cosine similarity and page every qualifying key.
 10. Expand the keys through `sentence_occurrences`, restricted to the same analysis group and excluding the source application.

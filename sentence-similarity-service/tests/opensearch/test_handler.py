@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from similarity_completed.opensearch.handlers import sentence_similarity_handler as handler_module
+from similarity_completed.opensearch.errors import PermanentDataError
 from similarity_completed.opensearch.handlers.sentence_similarity_handler import SentenceSimilarityHandler
 from tests.opensearch.fakes import LoggerFake, SessionSequence, SqsFake, opensearch_mock, session_mock
 
@@ -97,7 +97,7 @@ def test_missing_source_catalog_entry_skips_sentence_and_completes_document(
     assert (result["processed_count"], result["saved_relationship_count"]) == (has_other_sentence, has_other_sentence)
     assert router.semantic_search_count == int(has_other_sentence) and len(sqs.sent) == 1
     assert any(
-        level == "warning" and "global_id=101." in message and "after 5 lookup attempts" in message
+        level == "warning" and "global_id=101." in message and "missing from catalog-asylee" in message
         for level, message in logger.messages
     )
     catalog_lookups = [
@@ -105,19 +105,21 @@ def test_missing_source_catalog_entry_skips_sentence_and_completes_document(
         for call in opensearch.search.call_args_list
         if "ids" in call.kwargs["body"]["query"]
     ]
-    assert len(catalog_lookups) == 5 and catalog_lookups[1:] == [[skipped_key]] * 4
+    assert len(catalog_lookups) == 1
 
 
-def test_occurrence_readiness_waits_once_and_then_continues(monkeypatch, service_config):
-    waits = []
-    opensearch, _ = opensearch_mock("a" * 64, occurrence_counts=[0, 1])
+def test_missing_document_occurrences_stops_processing_after_one_check(service_config):
+    opensearch, _ = opensearch_mock("a" * 64, occurrence_count=0)
+    sqs = SqsFake()
     handler = SentenceSimilarityHandler(
-        service_config, SessionSequence([]), opensearch, SqsFake(), LoggerFake()
+        service_config, SessionSequence([]), opensearch, sqs, LoggerFake()
     )
-    monkeypatch.setattr(handler_module.time, "sleep", waits.append)
 
-    assert handler._wait_for_document_occurrences(10) is True
-    assert waits == [30]
+    with pytest.raises(PermanentDataError, match="No sentence occurrences found for tsp_id=10"):
+        handler.process_document_sentences(10)
+
+    opensearch.count.assert_called_once()
+    assert not sqs.sent
 
 
 def test_sentence_query_loads_classification_fields_without_filtering_rows(

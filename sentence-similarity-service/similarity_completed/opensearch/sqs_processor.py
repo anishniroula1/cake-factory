@@ -32,10 +32,7 @@ class SqsProcessor:
                 return
             self.dependencies.logger.set_generic_message(f"tsp_id={tsp_id}")
             self.dependencies.logger.info("Starting an SQS document message.")
-            similarity_result = self.dependencies.sentence_similarity_handler.process_document_sentences(tsp_id)
-            if similarity_result is None:
-                self._leave_sentence_similarity_message_for_sqs("Sentence Similarity did not complete the message.")
-                return
+            self.dependencies.sentence_similarity_handler.process_document_sentences(tsp_id)
 
             if not self.dependencies.aws_sqs.delete_messages(message):
                 self.dependencies.logger.error("Processing completed, but source message deletion failed.")

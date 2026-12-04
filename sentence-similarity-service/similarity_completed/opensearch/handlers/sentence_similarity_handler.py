@@ -1,4 +1,3 @@
-import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from time import perf_counter
@@ -18,7 +17,7 @@ from similarity_completed.opensearch.contracts import (
     TspId,
 )
 from similarity_completed.opensearch.db_store import SentenceVectorDBStore, TitanMatchesDBStore
-from similarity_completed.opensearch.errors import CatalogNotReadyError, QueueSendError
+from similarity_completed.opensearch.errors import PermanentDataError, QueueSendError
 from similarity_completed.opensearch.opensearch_store import OccurrenceOpenSearchStore, SentenceCatalogOpenSearchStore
 from similarity_completed.opensearch.retry import retry_operation, safe_error_summary
 from similarity_completed.opensearch.utill.catalog import select_catalog_alias
@@ -39,7 +38,6 @@ class SentenceSimilarityHandler:
         custom_logger: CustomLogger,
     ) -> None:
         self.config = config
-        self.opensearch_client = opensearch_client
         self.aws_sqs = aws_sqs
         self.logger = custom_logger
         self.sentence_vector_db_store = SentenceVectorDBStore(session_factory)
@@ -50,24 +48,34 @@ class SentenceSimilarityHandler:
             opensearch_client,
         )
 
-    def process_document_sentences(self, tsp_id: TspId) -> ProcessResult | None:
-        """Process every eligible source sentence associated with one document.
-        Doc2Vec has already calculated word counts and tracer classifications,
-        so this flow loads only rows that can create semantic relationships.
+    def process_document_sentences(self, tsp_id: TspId) -> ProcessResult:
+        """Process eligible sentences with vectors in the document's catalog.
+        Doc2Vec prepares the word counts and tracer classifications used to
+        filter the source rows before matching.
 
         Input: tsp_id=8205
         Output: {"tsp_id": 8205, "source_count": 40, "processed_count": 30,
         "matched_sentence_count": 20, "saved_relationship_count": 125}. In
         this example, 10 source rows were excluded before worker processing.
 
-        The method returns None when the occurrence index is not ready.
-        Source keys that are still missing after the catalog lookup attempts are skipped.
+        Missing catalog keys are logged and skipped.
+
+        Raises:
+            PermanentDataError: If the document has no sentence occurrences.
         """
 
         started_at = perf_counter()
         self.logger.info("Sentence Similarity processing started.")
-        if not self._wait_for_document_occurrences(tsp_id):
-            return None
+        has_occurrences = retry_operation(
+            "Check document occurrences",
+            self.occurrence_open_search_store.has_document_occurrences,
+            tsp_id,
+            wait_seconds=constants.RETRY_SECONDS,
+            custom_logger=self.logger,
+        )
+        if not has_occurrences:
+            raise PermanentDataError(f"No sentence occurrences found for tsp_id={tsp_id}.")
+
         source_sentence_records = self._load_all_document_sentences(tsp_id)
         eligible_source_sentences = self._select_eligible_source_sentences(
             source_sentence_records
@@ -102,7 +110,6 @@ class SentenceSimilarityHandler:
                 thread_name_prefix="sentence-similarity",
             ) as executor:
                 sentence_job_batches = []
-                all_sentence_jobs = []
                 for batch_number, offset in enumerate(
                     range(
                         0,
@@ -132,7 +139,6 @@ class SentenceSimilarityHandler:
                         )
                         for source_sentence in source_sentence_batch
                     ]
-                    all_sentence_jobs.extend(sentence_jobs)
                     sentence_job_batches.append(
                         (
                             batch_number,
@@ -151,11 +157,6 @@ class SentenceSimilarityHandler:
                     batch_relationship_count = 0
                     for sentence_job in sentence_jobs:
                         sentence_result = sentence_job.result()
-                        if sentence_result is None:
-                            for unfinished_job in all_sentence_jobs:
-                                unfinished_job.cancel()
-                            return None
-
                         match_relationships = sentence_result["match_relationships"]
                         processed_sentence_count += 1
                         matched_sentence_count += int(bool(match_relationships))
@@ -206,39 +207,24 @@ class SentenceSimilarityHandler:
     def _load_source_catalog_records(
         self, catalog_alias: str, eligible_source_sentences: list[SentencesVector]
     ) -> dict[str, CatalogRecord]:
-        """Load source vectors and retry keys that are missing from the catalog.
-        Log each sentence whose key is still absent after five lookup attempts.
+        """Load available source vectors from the document's catalog and log
+        the global ID of each sentence whose key is absent.
         """
 
-        sentence_keys = list(dict.fromkeys(record.sentence_key for record in eligible_source_sentences))
-        catalog_records: dict[str, CatalogRecord] = {}
-        max_attempts = 5
-        attempt = 0
-
-        def load_missing_records() -> None:
-            nonlocal attempt
-            attempt += 1
-            missing_keys = [key for key in sentence_keys if key not in catalog_records]
-            loaded_records = self.sentence_catalog_open_search_store.load_catalog_records_by_sentence_keys(
-                catalog_alias, missing_keys
-            )
-            catalog_records.update(loaded_records)
-            missing_count = len(sentence_keys) - len(catalog_records)
-            if missing_count and attempt < max_attempts:
-                raise CatalogNotReadyError(f"{missing_count} source catalog vector(s) are missing")
-
-        retry_operation(
+        catalog_records = retry_operation(
             "Load source catalog vectors",
-            load_missing_records,
+            self.sentence_catalog_open_search_store.load_catalog_records_by_sentence_keys,
+            catalog_alias,
+            [record.sentence_key for record in eligible_source_sentences],
             wait_seconds=constants.RETRY_SECONDS,
-            max_attempts=max_attempts,
+            max_attempts=5,
             custom_logger=self.logger,
         )
         for record in eligible_source_sentences:
             if record.sentence_key not in catalog_records:
                 self.logger.warning(
                     f"Skipping similarity matching for global_id={record.global_id}. "
-                    f"The source catalog entry is missing after {max_attempts} lookup attempts."
+                    f"The sentence key is missing from {catalog_alias}."
                 )
         return catalog_records
 
@@ -323,15 +309,13 @@ class SentenceSimilarityHandler:
 
     def _process_source_sentence(
         self, source_sentence: SentencesVector, catalog_alias: str, source_catalog_record: CatalogRecord
-    ) -> SentenceResult | None:
+    ) -> SentenceResult:
         """Search one eligible source sentence and prepare its relationships.
 
         Input: source_sentence.global_id=39205,
         catalog_alias="sentence_semantic_catalog_asylee", and a source_catalog_record
         containing a 512-value vector.
         Output: {"match_relationships": [{...}]}
-
-        The method returns None when a required target catalog record is missing.
         """
 
         sentence_key_distances = retry_operation(
@@ -489,7 +473,7 @@ class SentenceSimilarityHandler:
         source_sentence: SentencesVector,
         catalog_alias: str,
         source_catalog_record: CatalogRecord,
-    ) -> SentenceResult | None:
+    ) -> SentenceResult:
         """Process one thread job and identify its source row when it fails."""
 
         try:
@@ -525,55 +509,6 @@ class SentenceSimilarityHandler:
             }
             for target_global_id, target in eligible_target_occurrences.items()
         ]
-
-    def _wait_for_document_occurrences(self, tsp_id: TspId) -> bool:
-        """Wait once for Doc2Vec occurrence records to become searchable.
-        OpenSearch refreshes asynchronously, so a message can arrive before its
-        occurrence records become visible.
-
-        Input: tsp_id=8205
-        Output: True when at least one occurrence is searchable, or False when
-        both readiness checks return zero records.
-        """
-
-        self.logger.info("Checking whether sentence occurrence records are searchable.")
-        if self._document_occurrences_are_searchable(tsp_id):
-            self.logger.info("Sentence occurrence records are searchable. Continuing processing.")
-            return True
-
-        # The prior service can publish its SQS message just before an
-        # OpenSearch refresh becomes visible. Waiting 30 seconds gives the
-        # index time to refresh and gives both services a short breathing point.
-        self.logger.warning(
-            "Sentence occurrence records are not searchable yet. "
-            f"Waiting {constants.OCCURRENCE_READINESS_WAIT_SECONDS} seconds before checking once more."
-        )
-        time.sleep(constants.OCCURRENCE_READINESS_WAIT_SECONDS)
-
-        if self._document_occurrences_are_searchable(tsp_id):
-            self.logger.info("Sentence occurrence records became searchable. Continuing processing.")
-            return True
-
-        self.logger.error(
-            "Sentence occurrence records are still not searchable after the "
-            f"{constants.OCCURRENCE_READINESS_WAIT_SECONDS}-second wait."
-        )
-        return False
-
-    def _document_occurrences_are_searchable(self, tsp_id: TspId) -> bool:
-        """Check occurrence-index readiness with transient-error retries.
-
-        Input: tsp_id=8205
-        Output: True when OpenSearch contains at least one occurrence; otherwise False.
-        """
-
-        return retry_operation(
-            "Check sentence occurrence readiness",
-            self.occurrence_open_search_store.has_document_occurrences,
-            tsp_id,
-            wait_seconds=constants.RETRY_SECONDS,
-            custom_logger=self.logger,
-        )
 
     def _send_similarity_result_to_next_queue(self, tsp_id: TspId) -> None:
         """Publish the completed document to the downstream queue. The outgoing

@@ -86,7 +86,7 @@ class OpenSearchResponseRouter:
         saved_classification=None,
         tracer_result=None,
         missing_catalog_keys=None,
-        occurrence_counts=None,
+        occurrence_count=1,
         bm25_hits=None,
     ):
         self.source_key = source_key
@@ -99,14 +99,13 @@ class OpenSearchResponseRouter:
         self.missing_catalog_keys = set(missing_catalog_keys or [])
         self.saved_classifications = []
         self.semantic_search_count = 0
-        self.occurrence_counts = list(occurrence_counts or [1])
+        self.occurrence_count = occurrence_count
         self.bm25_hits = bm25_hits or []
 
     def count(self, **values):
-        """Return each configured occurrence-readiness count in order."""
+        """Return the configured document occurrence count."""
 
-        count = self.occurrence_counts.pop(0) if len(self.occurrence_counts) > 1 else self.occurrence_counts[0]
-        return {"count": count}
+        return {"count": self.occurrence_count}
 
     def search(self, **values):
         """Route a real store request to its matching unit-test response."""
@@ -215,7 +214,7 @@ def opensearch_mock(
     saved_classification=None,
     tracer_result=None,
     missing_catalog_keys=None,
-    occurrence_counts=None,
+    occurrence_count=1,
     bm25_hits=None,
 ):
     """Mock only the OpenSearch client; production stores still run."""
@@ -225,7 +224,7 @@ def opensearch_mock(
         saved_classification=saved_classification,
         tracer_result=tracer_result,
         missing_catalog_keys=missing_catalog_keys,
-        occurrence_counts=occurrence_counts,
+        occurrence_count=occurrence_count,
         bm25_hits=bm25_hits,
     )
     client = create_autospec(OpenSearch, instance=True)

@@ -13,17 +13,18 @@ the same.
 For each SQS message, the service:
 
 1. Reads `tsp_id` from the message.
-2. Confirms the document's sentence occurrences are searchable in OpenSearch.
+2. Checks for at least one sentence occurrence for the document in OpenSearch.
+   If the response shows zero occurrences, processing fails and SQS can
+   redeliver the message.
 3. Loads every source sentence from `sentences_vector` in database pages of
    1000 before starting worker threads.
 4. Reports the total, eligible, short-sentence, non-matcher, tracer, and
    form-language counts. Only eligible rows continue.
 5. Uses the document's `analysis_group` to select the Asylee or Refugee catalog.
-6. Loads every eligible source vector from that catalog by `sentenceKey`.
-   Missing keys get up to five lookup attempts with a five-second wait between
-   attempts. The service logs the `global_id` of each sentence that is still
-   missing and continues with the available vectors. Request failures and
-   catalog entries without a vector use the standard retry and failure flow.
+6. Loads the available source vectors from that catalog by `sentenceKey`.
+   The service logs the `global_id` of each missing entry and matches the
+   available vectors. Failed or incomplete catalog lookups get up to five
+   attempts with a five-second wait between attempts.
 7. Processes up to 30 eligible source sentences at the same time.
    Progress logs group the submitted work into 30-sentence ranges and show the
    starting and ending `global_id`. A failed worker logs its exact source
@@ -70,8 +71,8 @@ classification flags in the sentence catalog and copies them to each
 `sentences_vector` occurrence. Sentence Similarity therefore does not repeat
 tracer searches or classification writes.
 
-A document with no eligible sentences is still completed and sent to the next
-queue with zero relationships. This is a valid result, not a retry condition.
+A document with occurrences and zero matchable sentences is sent to the next
+queue with zero relationships.
 
 ## Sentence matching
 

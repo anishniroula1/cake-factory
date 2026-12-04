@@ -24,7 +24,6 @@ SOURCE_SENTENCE_PROGRESS_BATCH_SIZE = 30  # Source sentences grouped in worker p
 THREAD_WORKER_COUNT = 60  # Source sentences processed at the same time.
 RELATIONSHIP_LOG_THRESHOLD = 1000  # Log source sentences whose match count exceeds this value.
 RETRY_SECONDS = 5  # Seconds to wait before retrying a failed operation.
-OCCURRENCE_READINESS_WAIT_SECONDS = 30  # One-time wait for newly indexed occurrences.
 
 # SQS
 SQS_WAIT_SECONDS = 10
