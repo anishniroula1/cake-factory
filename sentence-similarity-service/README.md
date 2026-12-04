@@ -90,8 +90,12 @@ The service searches the catalog in two ways:
   scikit-learn `HashingVectorizer`. A scikit-learn cosine result of 60% or more
   is accepted.
 
-If OpenSearch rejects a BM25 query for exceeding the clause limit, the service
-logs the source `global_id` and uses the Titan results for that sentence.
+BM25 breaks the source text into search terms. Those terms can create more
+search conditions, called clauses, than OpenSearch allows in one query. For
+example, if a long paragraph is stored as one sentence and its search terms
+produce 1,100 clauses, OpenSearch rejects the query when the limit is 1,024.
+The service logs the source `global_id` and uses the Titan results for that
+sentence. [OpenSearch clause limits](https://docs.opensearch.org/latest/query-dsl/rewrite-parameter/)
 
 A target found by either path continues to occurrence expansion. Titan must
 pass `TITAN_SENTENCE_SIMILARITY_THRESHOLD`, while scikit-learn must pass
@@ -99,6 +103,11 @@ pass `TITAN_SENTENCE_SIMILARITY_THRESHOLD`, while scikit-learn must pass
 key, the higher accepted similarity is used. The stored distance is
 `1 - cosine similarity`, so a 60% scikit-learn match is stored as distance
 `0.40`.
+
+When scikit-learn supplies a saved score, the log shows both similarities on
+one line, such as `scikit-learn similarity=90.00%. Titan similarity=82.00%.`
+If vector search returned no qualifying hit for that target, the log shows
+`Titan similarity=unavailable` and includes the Titan threshold used.
 
 Both searches use only catalog targets whose word count is at least five and
 whose three classification flags are false. Every accepted sentence key is

@@ -439,7 +439,10 @@ class SentenceSimilarityHandler:
             tuple[float | None, float],
         ],
     ) -> None:
-        """Log each target global ID whose saved score uses scikit-learn."""
+        """Log both similarity values for each target scored by scikit-learn.
+
+        The Titan value is unavailable when vector search returned no qualifying hit for the target.
+        """
 
         for target_occurrence in target_occurrences:
             scores = sklearn_selected_scores.get(
@@ -451,22 +454,18 @@ class SentenceSimilarityHandler:
             titan_score, sklearn_score = scores
             target_global_id = target_occurrence["global_id"]
             if titan_score is None:
-                self.logger.info(
-                    "Scikit-learn was selected for "
-                    f"source global_id={source_global_id} and target "
-                    f"global_id={target_global_id}. Titan returned no "
-                    "qualifying result at "
-                    f"{self.config.titan_sentence_similarity_threshold}%; "
-                    f"scikit-learn similarity={sklearn_score:.2f}%."
+                selection = "Scikit-learn was selected"
+                titan_similarity = (
+                    "unavailable (no qualifying hit at the "
+                    f"{self.config.titan_sentence_similarity_threshold}% threshold)"
                 )
-                continue
+            else:
+                selection = "Scikit-learn was selected over Titan"
+                titan_similarity = f"{titan_score:.2f}%"
 
             self.logger.info(
-                "Scikit-learn was selected over Titan for "
-                f"source global_id={source_global_id} and target "
-                f"global_id={target_global_id}. Titan "
-                f"similarity={titan_score:.2f}%; scikit-learn "
-                f"similarity={sklearn_score:.2f}%."
+                f"{selection} for source global_id={source_global_id} and target global_id={target_global_id}. "
+                f"scikit-learn similarity={sklearn_score:.2f}%. Titan similarity={titan_similarity}."
             )
 
     @staticmethod
