@@ -54,7 +54,8 @@ def test_database_store_loads_document_and_refreshes_case_summaries(service_conf
                     "similar_case_count": 1,
                     "tah_case_count": 0,
                 }
-            ]
+            ],
+            scalar=0,
         )
     )
     store = CaseSimilarityDBStore(SessionFactoryFake([document_session, summary_session]), LoggerFake())

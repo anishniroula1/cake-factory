@@ -67,7 +67,7 @@ REFRESH_CASE_SUMMARIES = text(
 
 # Save the current TAH value for each receipt of an application with matches.
 # When the last match disappears, clear any existing true TAH rows for that
-# application. Repeated document and registry rows are collapsed before insert.
+# application. Count inserted and changed rows from both writes.
 SAVE_CURRENT_TAH_VALUES = text(
     """
     WITH cleared_tah_values AS (
@@ -80,19 +80,24 @@ SAVE_CURRENT_TAH_VALUES = text(
               SELECT 1 FROM tsp.titan_similar_cases AS summary
               WHERE summary.application_id = saved.application_id
           )
+        RETURNING 1
+    ), upserted_tah_values AS (
+        INSERT INTO tsp.titan_case_ta_hit AS saved (receipt_number, application_id, is_tah)
+        SELECT DISTINCT registry.receipt_number, input.application_id, summary.is_tah
+        FROM tsp.text_similarity_input AS input
+        JOIN landing.global_document_registry AS registry ON registry.a_number = input.a_number
+        JOIN tsp.titan_similar_cases AS summary ON summary.application_id = input.application_id
+        WHERE input.application_id = ANY(CAST(:application_ids AS INTEGER[]))
+          AND NULLIF(BTRIM(registry.receipt_number), '') IS NOT NULL
+        ORDER BY registry.receipt_number, input.application_id
+        ON CONFLICT (receipt_number, application_id) DO UPDATE
+        SET is_tah = EXCLUDED.is_tah,
+            modified_date = NOW()
+        WHERE saved.is_tah IS DISTINCT FROM EXCLUDED.is_tah
+        RETURNING 1
     )
-    INSERT INTO tsp.titan_case_ta_hit AS saved (receipt_number, application_id, is_tah)
-    SELECT DISTINCT registry.receipt_number, input.application_id, summary.is_tah
-    FROM tsp.text_similarity_input AS input
-    JOIN landing.global_document_registry AS registry ON registry.a_number = input.a_number
-    JOIN tsp.titan_similar_cases AS summary ON summary.application_id = input.application_id
-    WHERE input.application_id = ANY(CAST(:application_ids AS INTEGER[]))
-      AND NULLIF(BTRIM(registry.receipt_number), '') IS NOT NULL
-    ORDER BY registry.receipt_number, input.application_id
-    ON CONFLICT (receipt_number, application_id) DO UPDATE
-    SET is_tah = EXCLUDED.is_tah,
-        modified_date = NOW()
-    WHERE saved.is_tah IS DISTINCT FROM EXCLUDED.is_tah
+    SELECT (SELECT COUNT(*) FROM cleared_tah_values)
+         + (SELECT COUNT(*) FROM upserted_tah_values) AS saved_row_count
     """
 )
 
@@ -163,11 +168,13 @@ class CaseSimilarityDBStore:
                 .mappings()
                 .all()
             )
-            session.execute(
+            self.logger.info("Saving current TAH values to tsp.titan_case_ta_hit.")
+            saved_tah_row_count = session.execute(
                 SAVE_CURRENT_TAH_VALUES,
                 {"application_ids": [record["application_id"] for record in refreshed_summary_records]},
-            )
+            ).scalar_one()
             session.commit()
+        self.logger.info(f"Saved {saved_tah_row_count} row(s) to tsp.titan_case_ta_hit.")
 
         return [
             CaseSummary(

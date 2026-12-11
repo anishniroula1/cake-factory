@@ -177,7 +177,7 @@ class ResultFake:
     def one_or_none(self):
         return self.rows[0] if self.rows else None
 
-    def scalar_one_or_none(self):
+    def scalar_one(self):
         return self.scalar
 
     def __iter__(self):
