@@ -65,17 +65,27 @@ REFRESH_CASE_SUMMARIES = text(
     """
 )
 
-# Save the current TAH value for every receipt linked to an affected application.
-# If application 100 has receipts ABC123 and ABC456, each gets its own row.
-# A missing case summary means is_tah=false. Repeated document and registry rows
-# are collapsed so each receipt and application pair is written once.
+# Save the current TAH value for each receipt of an application with matches.
+# When the last match disappears, clear any existing true TAH rows for that
+# application. Repeated document and registry rows are collapsed before insert.
 SAVE_CURRENT_TAH_VALUES = text(
     """
+    WITH cleared_tah_values AS (
+        UPDATE tsp.titan_case_ta_hit AS saved
+        SET is_tah = FALSE,
+            modified_date = clock_timestamp()
+        WHERE saved.application_id = ANY(CAST(:application_ids AS INTEGER[]))
+          AND saved.is_tah
+          AND NOT EXISTS (
+              SELECT 1 FROM tsp.titan_similar_cases AS summary
+              WHERE summary.application_id = saved.application_id
+          )
+    )
     INSERT INTO tsp.titan_case_ta_hit AS saved (receipt_number, application_id, is_tah)
-    SELECT DISTINCT registry.receipt_number, input.application_id, COALESCE(summary.is_tah, FALSE)
+    SELECT DISTINCT registry.receipt_number, input.application_id, summary.is_tah
     FROM tsp.text_similarity_input AS input
     JOIN landing.global_document_registry AS registry ON registry.a_number = input.a_number
-    LEFT JOIN tsp.titan_similar_cases AS summary ON summary.application_id = input.application_id
+    JOIN tsp.titan_similar_cases AS summary ON summary.application_id = input.application_id
     WHERE input.application_id = ANY(CAST(:application_ids AS INTEGER[]))
       AND NULLIF(BTRIM(registry.receipt_number), '') IS NOT NULL
     ORDER BY registry.receipt_number, input.application_id
@@ -132,8 +142,8 @@ class CaseSimilarityDBStore:
         case and three make a TAH case. A source with no matches is returned
         with zero counts but is not stored in titan_similar_cases.
 
-        Save the current TAH value for each affected application's receipts in
-        the same transaction as the summary refresh.
+        Save TAH values in the refresh transaction. An application that loses
+        its last match keeps its existing receipt rows with is_tah=false.
         """
 
         with self.session_factory() as session:

@@ -5,5 +5,5 @@ CREATE TABLE tsp.titan_case_ta_hit (
     is_tah BOOLEAN NOT NULL,
     created_date TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp(),
     modified_date TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp(),
-    PRIMARY KEY (receipt_number, application_id)
+    PRIMARY KEY (application_id, receipt_number)
 );
