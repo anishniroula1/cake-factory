@@ -73,7 +73,7 @@ SAVE_CURRENT_TAH_VALUES = text(
     WITH cleared_tah_values AS (
         UPDATE tsp.titan_case_ta_hit AS saved
         SET is_tah = FALSE,
-            modified_date = clock_timestamp()
+            modified_date = NOW()
         WHERE saved.application_id = ANY(CAST(:application_ids AS INTEGER[]))
           AND saved.is_tah
           AND NOT EXISTS (
@@ -91,7 +91,7 @@ SAVE_CURRENT_TAH_VALUES = text(
     ORDER BY registry.receipt_number, input.application_id
     ON CONFLICT (receipt_number, application_id) DO UPDATE
     SET is_tah = EXCLUDED.is_tah,
-        modified_date = clock_timestamp()
+        modified_date = NOW()
     WHERE saved.is_tah IS DISTINCT FROM EXCLUDED.is_tah
     """
 )
