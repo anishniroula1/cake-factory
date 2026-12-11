@@ -69,7 +69,7 @@ class CaseSimilarityHandler:
         # Rebuild the source lists and mirror this one relationship on targets.
         summary_refresh_started_at = perf_counter()
         refreshed_case_summaries = retry_operation(
-            "Refresh Titan case summaries",
+            "Refresh Titan case summaries and save current TAH values",
             self.case_similarity_db_store.refresh_bidirectional_case_summaries,
             application_id,
             analysis_group,
@@ -78,7 +78,7 @@ class CaseSimilarityHandler:
             custom_logger=self.logger,
         )
         self.logger.info(
-            "Titan case summary refresh completed in "
+            "Titan case summary refresh and TAH save completed in "
             f"{perf_counter() - summary_refresh_started_at:.2f} seconds."
         )
 

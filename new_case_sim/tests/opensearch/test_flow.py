@@ -3,8 +3,13 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
+from confluent_kafka import KafkaError, KafkaException
 
 from case_similarity_completed.opensearch.contracts import SkippedKafkaEvent
+from case_similarity_completed.opensearch.db_store.case_similarity_db_store import (
+    SAVE_CURRENT_TAH_VALUES,
+    CaseSimilarityDBStore,
+)
 from case_similarity_completed.opensearch.errors import KafkaPublishError, QueueSendError
 from case_similarity_completed.opensearch.handlers.case_similarity_handler import CaseSimilarityHandler
 from case_similarity_completed.opensearch.kafka_processor import KafkaProcessor
@@ -18,6 +23,9 @@ from tests.opensearch.fakes import (
     KafkaMessageFake,
     KafkaProducerFake,
     LoggerFake,
+    ResultFake,
+    SessionFactoryFake,
+    SessionFake,
 )
 
 
@@ -68,15 +76,25 @@ def test_failed_message_is_not_deleted():
     assert logger.generic_message is None
 
 
-def test_kafka_processor_skips_historical_flow(service_config):
-    producer = KafkaProducerFake()
-    processor = KafkaProcessor(
-        replace(service_config, send_tah_kafka_events=False), producer, KafkaEventDBStoreFake(), LoggerFake()
+def test_historical_flow_saves_current_tah_without_publishing(service_config):
+    config = replace(service_config, send_tah_kafka_events=False)
+    logger = LoggerFake()
+    document_session = SessionFake(
+        ResultFake([{"tsp_id": 10, "application_id": 100, "a_number": 900001, "analysis_group": "Asylee"}])
     )
+    summary_session = SessionFake(ResultFake([
+        {"application_id": 100, "similar_case_count": 1, "tah_case_count": 1},
+        {"application_id": 200, "similar_case_count": 0, "tah_case_count": 0},
+    ]))
+    store = CaseSimilarityDBStore(SessionFactoryFake([document_session, summary_session]), logger)
+    producer = KafkaProducerFake()
+    kafka_processor = KafkaProcessor(config, producer, KafkaEventDBStoreFake(), logger)
+    handler = CaseSimilarityHandler(config, store, kafka_processor, AwsSqsFake(), logger)
 
-    event_count = processor.publish_changed_tah_events([100])
+    result = handler.process_case_similarity(10)
 
-    assert (event_count, producer.published) == (0, [])
+    assert summary_session.executions[-1] == (SAVE_CURRENT_TAH_VALUES, {"application_ids": [100, 200]})
+    assert (summary_session.commits, result["kafka_event_count"], producer.published) == (1, 0, [])
 
 
 def test_live_kafka_flow_handles_no_changes_and_missing_producer(service_config):
@@ -103,21 +121,27 @@ def test_live_kafka_flow_handles_no_changes_and_missing_producer(service_config)
 
 
 @pytest.mark.parametrize(
-    "producer_values",
+    ("producer_values", "expected_detail"),
     [
-        {"produce_error": BufferError("producer queue is full")},
-        {"delivery_error": RuntimeError("broker rejected the message")},
-        {"pending_message_count": 1},
-        {"acknowledge": False},
+        ({"produce_error": BufferError("producer queue is full")}, "Producer queue is full"),
+        (
+            {"produce_error": KafkaException(KafkaError(KafkaError.TOPIC_AUTHORIZATION_FAILED, "secret 900001"))},
+            "error=TOPIC_AUTHORIZATION_FAILED, code=29",
+        ),
+        ({"produce_error": KafkaException("secret 900001")}, "KafkaException without a Kafka error code"),
+        ({"delivery_error": KafkaError(KafkaError._MSG_TIMED_OUT)}, "error=_MSG_TIMED_OUT"),
+        ({"pending_message_count": 1}, "Kafka flush left 1 message"),
+        ({"acknowledge": False}, "Kafka did not return a delivery acknowledgement"),
     ],
 )
-def test_kafka_delivery_failure_does_not_save_a_lookup_row(service_config, producer_values):
+def test_kafka_delivery_failure_does_not_save_a_lookup_row(service_config, producer_values, expected_detail):
     event_store = KafkaEventDBStoreFake()
     processor = KafkaProcessor(service_config, KafkaProducerFake(**producer_values), event_store, LoggerFake())
 
-    with pytest.raises(KafkaPublishError):
+    with pytest.raises(KafkaPublishError, match=expected_detail) as failure:
         processor._publish_tah_event(event_store.events[0])
 
+    assert "900001" not in str(failure.value)
     assert event_store.deliveries == []
 
 

@@ -65,6 +65,27 @@ REFRESH_CASE_SUMMARIES = text(
     """
 )
 
+# Save the current TAH value for every receipt linked to an affected application.
+# If application 100 has receipts ABC123 and ABC456, each gets its own row.
+# A missing case summary means is_tah=false. Repeated document and registry rows
+# are collapsed so each receipt and application pair is written once.
+SAVE_CURRENT_TAH_VALUES = text(
+    """
+    INSERT INTO tsp.titan_case_ta_hit AS saved (receipt_number, application_id, is_tah)
+    SELECT DISTINCT registry.receipt_number, input.application_id, COALESCE(summary.is_tah, FALSE)
+    FROM tsp.text_similarity_input AS input
+    JOIN landing.global_document_registry AS registry ON registry.a_number = input.a_number
+    LEFT JOIN tsp.titan_similar_cases AS summary ON summary.application_id = input.application_id
+    WHERE input.application_id = ANY(CAST(:application_ids AS INTEGER[]))
+      AND NULLIF(BTRIM(registry.receipt_number), '') IS NOT NULL
+    ORDER BY registry.receipt_number, input.application_id
+    ON CONFLICT (receipt_number, application_id) DO UPDATE
+    SET is_tah = EXCLUDED.is_tah,
+        modified_date = clock_timestamp()
+    WHERE saved.is_tah IS DISTINCT FROM EXCLUDED.is_tah
+    """
+)
+
 
 class CaseSimilarityDBStore:
     """Read document ownership and rebuild application-level case summaries."""
@@ -110,6 +131,9 @@ class CaseSimilarityDBStore:
         With thresholds 2 and 3, two matching sentence pairs make a similar
         case and three make a TAH case. A source with no matches is returned
         with zero counts but is not stored in titan_similar_cases.
+
+        Save the current TAH value for each affected application's receipts in
+        the same transaction as the summary refresh.
         """
 
         with self.session_factory() as session:
@@ -128,6 +152,10 @@ class CaseSimilarityDBStore:
                 )
                 .mappings()
                 .all()
+            )
+            session.execute(
+                SAVE_CURRENT_TAH_VALUES,
+                {"application_ids": [record["application_id"] for record in refreshed_summary_records]},
             )
             session.commit()
 

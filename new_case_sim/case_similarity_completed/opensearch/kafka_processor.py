@@ -9,7 +9,7 @@ from case_similarity_completed.opensearch.config import Config
 from case_similarity_completed.opensearch.contracts import KafkaDelivery, KafkaEvent, SkippedKafkaEvent
 from case_similarity_completed.opensearch.db_store.kafka_event_db_store import KafkaEventDBStore
 from case_similarity_completed.opensearch.errors import KafkaPublishError
-from case_similarity_completed.opensearch.retry import retry_operation, safe_error_summary
+from case_similarity_completed.opensearch.retry import retry_operation
 from ta_utils.logger.CustomLogger import CustomLogger
 
 
@@ -92,7 +92,7 @@ class KafkaProcessor:
 
         reason_messages = {
             "MISSING_TEXT_SIMILARITY_INPUT": "no text_similarity_input row was found",
-            "MISSING_GDR_RECEIPT": "the a_number did not resolve to a GDR receipt number",
+            "MISSING_GDR_RECEIPT": "no GDR receipt number was found for the application",
             "RECEIPT_HAS_MULTIPLE_APPLICATIONS": "the receipt number belongs to multiple affected applications",
             "UNCHANGED_TAH_VALUE": "the current TAH value already matches the last Kafka-confirmed value",
         }
@@ -129,9 +129,10 @@ class KafkaProcessor:
             "analysis_group": tah_event.analysis_group,
         }
         kafka_delivery: KafkaDelivery | None = None
-        kafka_delivery_error: str | None = None
+        kafka_delivery_error: KafkaError | None = None
+        topic = constants.TAH_TOPIC
 
-        self.logger.info(f"Sending one TAH event to Kafka. topic={constants.TAH_TOPIC}.")
+        self.logger.info(f"Sending one TAH event to Kafka. topic={topic}.")
 
         def delivery_callback(error: KafkaError | None, message: Message) -> None:
             """Capture Kafka's delivery result for the event being published.
@@ -144,7 +145,7 @@ class KafkaProcessor:
             # flush() can read Kafka's confirmed delivery or failure.
             nonlocal kafka_delivery, kafka_delivery_error
             if error is not None:
-                kafka_delivery_error = safe_error_summary(error)
+                kafka_delivery_error = error
                 return
             partition = message.partition()
             offset = message.offset()
@@ -154,35 +155,54 @@ class KafkaProcessor:
                 offset=offset,
             )
             self.logger.info(
-                f"Kafka delivery confirmed. topic={constants.TAH_TOPIC}, "
+                f"Kafka delivery confirmed. topic={topic}, "
                 f"partition={partition}, offset={offset}."
             )
 
+        operation = "produce"
         try:
             # produce() queues the message. poll() serves callbacks, and flush()
             # waits for Kafka to confirm whether the queued message was delivered.
             self.kafka_producer.produce(
-                topic=constants.TAH_TOPIC,
+                topic=topic,
                 key=tah_event.receipt_number,
                 value=json.dumps(tah_event_payload),
                 on_delivery=delivery_callback,
             )
+            operation = "poll"
             self.kafka_producer.poll(0)
+            operation = "flush"
             pending_message_count = self.kafka_producer.flush()
-        except (BufferError, KafkaException) as error:
-            raise KafkaPublishError(safe_error_summary(error)) from error
+        except BufferError:
+            raise KafkaPublishError(f"Kafka {operation} failed for topic={topic}. Producer queue is full.") from None
+        except KafkaException as error:
+            reason = self._kafka_error_summary(error)
+            raise KafkaPublishError(f"Kafka {operation} failed for topic={topic}. {reason}") from None
 
-        if kafka_delivery_error:
-            raise KafkaPublishError(kafka_delivery_error)
+        if kafka_delivery_error is not None:
+            reason = self._kafka_error_summary(kafka_delivery_error)
+            raise KafkaPublishError(f"Kafka delivery failed for topic={topic}. {reason}")
         if pending_message_count:
-            raise KafkaPublishError(f"Kafka did not deliver {pending_message_count} queued message(s)")
+            raise KafkaPublishError(f"Kafka flush left {pending_message_count} message(s) queued for topic={topic}.")
         if kafka_delivery is None:
-            raise KafkaPublishError("Kafka did not return a delivery acknowledgement")
+            raise KafkaPublishError(f"Kafka did not return a delivery acknowledgement for topic={topic}.")
 
         # Save the lookup row only after Kafka confirms the message.
         self.kafka_event_db_store.save_confirmed_kafka_delivery(
             tah_event, kafka_delivery, self.config.kafka_environment
         )
+
+    @staticmethod
+    def _kafka_error_summary(error: KafkaError | KafkaException) -> str:
+        """Report the broker error code and flags using Kafka's structured metadata."""
+
+        broker_error = error.args[0] if isinstance(error, KafkaException) and error.args else error
+        if isinstance(broker_error, KafkaError):
+            return (
+                f"error={broker_error.name()}, code={broker_error.code()}, "
+                f"retriable={broker_error.retriable()}, fatal={broker_error.fatal()}."
+            )
+        return f"{type(error).__name__} without a Kafka error code."
 
     @staticmethod
     def _get_kafka_delivery_timestamp(message: Message) -> str:

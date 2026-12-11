@@ -25,10 +25,11 @@ For each SQS message, the service:
 7. Rebuilds the source application's summary in
    `tsp.titan_similar_cases`.
 8. Updates the reverse relationship on every affected target application.
-9. Publishes new or changed TAH values to Kafka when live publishing is enabled.
-10. Sends one next-queue message for the completed `tsp_id`.
-11. Deletes the source message only after the application refresh and
-    next-queue send succeed.
+9. Saves the current TAH value for each affected application and receipt in
+   `tsp.titan_case_ta_hit` in the same transaction as the summary refresh.
+10. Publishes new or changed TAH values to Kafka when live publishing is enabled.
+11. Sends one next-queue message for the completed `tsp_id`.
+12. Deletes the source message after processing succeeds.
 
 If processing fails, the source message is not deleted. SQS can retry the
 message and eventually move it to the configured DLQ.
@@ -102,7 +103,7 @@ Application rows are locked in sorted order before updates. This protects
 concurrent workers and reduces deadlocks when two documents affect the same
 applications.
 
-## Live TAH publishing
+## Current TAH status and Kafka publishing
 
 Set this value for the live flow:
 
@@ -126,6 +127,9 @@ event for every unique receipt. A receipt shared by multiple affected
 applications is skipped because that Kafka key cannot identify one application
 safely.
 
+Kafka failures log the topic and failed producer operation. When Kafka provides
+an error code, the log includes its name, numeric code, and retry and fatal flags.
+
 The Kafka record key is the receipt number. Its value is:
 
 ```json
@@ -145,9 +149,9 @@ Set this value for historical processing:
 SEND_TAH_KAFKA_EVENTS=false
 ```
 
-The service still rebuilds `tsp.titan_similar_cases`, sends the next SQS
-message, and deletes the completed source message. It does not create a Kafka
-producer, inspect Kafka delivery history, or publish historical TAH events.
+The service rebuilds `tsp.titan_similar_cases`, saves `tsp.titan_case_ta_hit`,
+forwards the completed document, and deletes the source message. Kafka publishing
+and delivery tracking are disabled.
 
 ## Main tables
 
@@ -156,6 +160,7 @@ producer, inspect Kafka delivery history, or publish historical TAH events.
 | `tsp.text_similarity_input` | Connects `tsp_id` to application, a-number, and analysis group. |
 | `tsp.titan_matches` | Stores bidirectional sentence relationships in JSONB buckets. |
 | `tsp.titan_similar_cases` | Stores application match lists, generated counts, and `is_tah`. |
+| `tsp.titan_case_ta_hit` | Stores the current TAH value for each receipt and application. |
 | `landing.global_document_registry` | Supplies receipt numbers used as Kafka keys. |
 | `validation.kafka_ta_hit_lookup` | Stores the last Kafka-confirmed TAH value and delivery details. |
 
