@@ -65,11 +65,26 @@ REFRESH_CASE_SUMMARIES = text(
     """
 )
 
-# Save the current TAH value for each application with matches. When the last
-# match disappears, set its existing TAH row to false. Count both writes.
+# Save the current TAH value for refreshed applications and fill in missing
+# rows for the source's current matches. A reverse summary that already lists
+# the source is not returned by the refresh, but it can still need a TAH row.
 SAVE_CURRENT_TAH_VALUES = text(
     """
-    WITH cleared_tah_values AS (
+    WITH applications_to_save AS (
+        SELECT UNNEST(CAST(:application_ids AS INTEGER[])) AS application_id
+
+        UNION
+
+        SELECT matched.application_id::INTEGER
+        FROM tsp.titan_similar_cases AS source
+        CROSS JOIN LATERAL jsonb_array_elements_text(source.similar_application_ids) AS matched(application_id)
+        WHERE source.application_id = :source_application_id
+          AND NOT EXISTS (
+              SELECT 1 FROM tsp.titan_case_ta_hit AS saved
+              WHERE saved.application_id = matched.application_id::INTEGER
+          )
+    ), cleared_tah_values AS (
+        -- Clear existing rows for refreshed applications whose last match disappeared.
         UPDATE tsp.titan_case_ta_hit AS saved
         SET is_tah = FALSE,
             modified_date = NOW()
@@ -84,8 +99,10 @@ SAVE_CURRENT_TAH_VALUES = text(
         INSERT INTO tsp.titan_case_ta_hit AS saved (application_id, is_tah)
         SELECT summary.application_id, summary.is_tah
         FROM tsp.titan_similar_cases AS summary
-        WHERE summary.application_id = ANY(CAST(:application_ids AS INTEGER[]))
+        JOIN applications_to_save AS candidate ON candidate.application_id = summary.application_id
+        -- Keep each summary stable while its TAH value is saved.
         ORDER BY summary.application_id
+        FOR SHARE OF summary
         ON CONFLICT (application_id) DO UPDATE
         SET is_tah = EXCLUDED.is_tah,
             modified_date = NOW()
@@ -143,8 +160,9 @@ class CaseSimilarityDBStore:
         case and three make a TAH case. A source with no matches is returned
         with zero counts but is not stored in titan_similar_cases.
 
-        Save TAH values in the refresh transaction. An application that loses
-        its last match keeps its existing TAH row with is_tah=false.
+        Save TAH values in the refresh transaction, including missing rows for
+        current matches. An application that loses its last match keeps its
+        existing TAH row with is_tah=false.
         """
 
         with self.session_factory() as session:
@@ -167,7 +185,10 @@ class CaseSimilarityDBStore:
             self.logger.info("Saving current TAH values to tsp.titan_case_ta_hit.")
             saved_tah_row_count = session.execute(
                 SAVE_CURRENT_TAH_VALUES,
-                {"application_ids": [record["application_id"] for record in refreshed_summary_records]},
+                {
+                    "source_application_id": source_application_id,
+                    "application_ids": [record["application_id"] for record in refreshed_summary_records],
+                },
             ).scalar_one()
             session.commit()
         self.logger.info(f"Saved {saved_tah_row_count} row(s) to tsp.titan_case_ta_hit.")

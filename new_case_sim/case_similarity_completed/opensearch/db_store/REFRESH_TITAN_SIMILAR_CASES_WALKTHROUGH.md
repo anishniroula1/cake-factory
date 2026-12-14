@@ -326,6 +326,48 @@ For bidirectional matching, application 10 must appear in the correct lists for
 applications 20, 30, and 40. If application 50 no longer matches 10, both sides
 must stop listing each other.
 
+### Check saved TAH rows for one application
+
+Replace `10` with the application ID to check and run this read-only query in
+pgAdmin. It shows the source application and each ID in its `tah_case_ids`.
+
+```sql
+WITH requested AS (
+    SELECT 10 AS application_id
+), applications_to_check AS (
+    SELECT application_id FROM requested
+
+    UNION
+
+    SELECT target.application_id::INTEGER
+    FROM requested
+    JOIN tsp.titan_similar_cases AS summary USING (application_id)
+    CROSS JOIN LATERAL jsonb_array_elements_text(summary.tah_case_ids) AS target(application_id)
+)
+SELECT
+    checked.application_id,
+    CASE WHEN checked.application_id = requested.application_id
+         THEN 'source' ELSE 'tah_case' END AS application_role,
+    saved.is_tah,
+    saved.application_id IS NULL AS missing_row
+FROM applications_to_check AS checked
+CROSS JOIN requested
+LEFT JOIN tsp.titan_case_ta_hit AS saved ON saved.application_id = checked.application_id
+ORDER BY checked.application_id <> requested.application_id, checked.application_id;
+```
+
+If application `10` has `tah_case_ids = [40, 50]`, the result could look like this.
+
+| application_id | application_role | is_tah | missing_row |
+|---:|---|---|---|
+| 10 | source | true | false |
+| 40 | tah_case | true | false |
+| 50 | tah_case | NULL | true |
+
+`NULL` with `missing_row = true` means the row is absent. An existing row
+with `is_tah = false` shows `missing_row = false`. If the source has no TAH
+list or case summary, the query still returns the source ID.
+
 ## 7. Preview relationships that will be removed
 
 This compares the source application's saved list with its current Titan

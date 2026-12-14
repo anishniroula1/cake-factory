@@ -96,7 +96,10 @@ def test_historical_flow_saves_current_tah_without_publishing(service_config):
 
     result = handler.process_case_similarity(10)
 
-    assert summary_session.executions[-1] == (SAVE_CURRENT_TAH_VALUES, {"application_ids": [100, 200]})
+    assert summary_session.executions[-1] == (
+        SAVE_CURRENT_TAH_VALUES,
+        {"source_application_id": 100, "application_ids": [100, 200]},
+    )
     assert (summary_session.commits, result["kafka_event_count"], producer.published) == (1, 0, [])
     tah_logs = [message for _, message in logger.messages if "tsp.titan_case_ta_hit" in message]
     assert tah_logs == ["Saving current TAH values to tsp.titan_case_ta_hit.", "Saved 2 row(s) to tsp.titan_case_ta_hit."]
