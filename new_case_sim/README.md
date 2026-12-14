@@ -26,8 +26,8 @@ For each SQS message, the service:
    `tsp.titan_similar_cases`.
 8. Updates the reverse relationship on every affected target application.
 9. Saves the current TAH value in `tsp.titan_case_ta_hit` in the same
-   transaction as the summary refresh. Applications with matches can create
-   receipt rows. When all matches disappear, existing rows are set to `false`.
+   transaction as the summary refresh. An application with matches can create
+   one row. When all its matches disappear, its existing row is set to `false`.
 10. Publishes new or changed TAH values to Kafka when live publishing is enabled.
 11. Sends one next-queue message for the completed `tsp_id`.
 12. Deletes the source message after processing succeeds.
@@ -161,7 +161,7 @@ and delivery tracking are disabled.
 | `tsp.text_similarity_input` | Connects `tsp_id` to application, a-number, and analysis group. |
 | `tsp.titan_matches` | Stores bidirectional sentence relationships in JSONB buckets. |
 | `tsp.titan_similar_cases` | Stores application match lists, generated counts, and `is_tah`. |
-| `tsp.titan_case_ta_hit` | Stores the current TAH value for each receipt and application. |
+| `tsp.titan_case_ta_hit` | Stores the current TAH value for each application. |
 | `landing.global_document_registry` | Supplies receipt numbers used as Kafka keys. |
 | `validation.kafka_ta_hit_lookup` | Stores the last Kafka-confirmed TAH value and delivery details. |
 

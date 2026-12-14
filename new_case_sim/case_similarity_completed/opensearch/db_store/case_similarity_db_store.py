@@ -65,9 +65,8 @@ REFRESH_CASE_SUMMARIES = text(
     """
 )
 
-# Save the current TAH value for each receipt of an application with matches.
-# When the last match disappears, clear any existing true TAH rows for that
-# application. Count inserted and changed rows from both writes.
+# Save the current TAH value for each application with matches. When the last
+# match disappears, set its existing TAH row to false. Count both writes.
 SAVE_CURRENT_TAH_VALUES = text(
     """
     WITH cleared_tah_values AS (
@@ -82,15 +81,12 @@ SAVE_CURRENT_TAH_VALUES = text(
           )
         RETURNING 1
     ), upserted_tah_values AS (
-        INSERT INTO tsp.titan_case_ta_hit AS saved (receipt_number, application_id, is_tah)
-        SELECT DISTINCT registry.receipt_number, input.application_id, summary.is_tah
-        FROM tsp.text_similarity_input AS input
-        JOIN landing.global_document_registry AS registry ON registry.a_number = input.a_number
-        JOIN tsp.titan_similar_cases AS summary ON summary.application_id = input.application_id
-        WHERE input.application_id = ANY(CAST(:application_ids AS INTEGER[]))
-          AND NULLIF(BTRIM(registry.receipt_number), '') IS NOT NULL
-        ORDER BY registry.receipt_number, input.application_id
-        ON CONFLICT (receipt_number, application_id) DO UPDATE
+        INSERT INTO tsp.titan_case_ta_hit AS saved (application_id, is_tah)
+        SELECT summary.application_id, summary.is_tah
+        FROM tsp.titan_similar_cases AS summary
+        WHERE summary.application_id = ANY(CAST(:application_ids AS INTEGER[]))
+        ORDER BY summary.application_id
+        ON CONFLICT (application_id) DO UPDATE
         SET is_tah = EXCLUDED.is_tah,
             modified_date = NOW()
         WHERE saved.is_tah IS DISTINCT FROM EXCLUDED.is_tah
@@ -110,7 +106,7 @@ class CaseSimilarityDBStore:
         self.logger = custom_logger
 
     def load_case_similarity_document_context(self, tsp_id: TspId) -> DocumentContext:
-        """Load the application, receipt number, and analysis group for one document.
+        """Load the application, A-number, and analysis group for one document.
 
         Input: tsp_id=100
         Output: DocumentContext(tsp_id=100, application_id=20, a_number=900001,
@@ -148,7 +144,7 @@ class CaseSimilarityDBStore:
         with zero counts but is not stored in titan_similar_cases.
 
         Save TAH values in the refresh transaction. An application that loses
-        its last match keeps its existing receipt rows with is_tah=false.
+        its last match keeps its existing TAH row with is_tah=false.
         """
 
         with self.session_factory() as session:

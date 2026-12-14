@@ -87,7 +87,7 @@ def test_historical_flow_saves_current_tah_without_publishing(service_config):
             {"application_id": 100, "similar_case_count": 1, "tah_case_count": 1},
             {"application_id": 200, "similar_case_count": 0, "tah_case_count": 0},
         ],
-        scalar=3,
+        scalar=2,
     ))
     store = CaseSimilarityDBStore(SessionFactoryFake([document_session, summary_session]), logger)
     producer = KafkaProducerFake()
@@ -99,7 +99,7 @@ def test_historical_flow_saves_current_tah_without_publishing(service_config):
     assert summary_session.executions[-1] == (SAVE_CURRENT_TAH_VALUES, {"application_ids": [100, 200]})
     assert (summary_session.commits, result["kafka_event_count"], producer.published) == (1, 0, [])
     tah_logs = [message for _, message in logger.messages if "tsp.titan_case_ta_hit" in message]
-    assert tah_logs == ["Saving current TAH values to tsp.titan_case_ta_hit.", "Saved 3 row(s) to tsp.titan_case_ta_hit."]
+    assert tah_logs == ["Saving current TAH values to tsp.titan_case_ta_hit.", "Saved 2 row(s) to tsp.titan_case_ta_hit."]
 
 
 def test_live_kafka_flow_handles_no_changes_and_missing_producer(service_config):
