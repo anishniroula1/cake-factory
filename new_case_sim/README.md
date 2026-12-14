@@ -25,10 +25,10 @@ For each SQS message, the service:
 7. Rebuilds the source application's summary in
    `tsp.titan_similar_cases`.
 8. Updates the reverse relationship on every affected target application.
-9. Saves the current TAH value in `tsp.titan_case_ta_hit` in the same
-   transaction as the summary refresh and fills in missing TAH rows for the
-   source application's current matches. When all matches disappear for an
-   application, its existing row is set to `false`.
+9. Saves active TAH hits in `tsp.titan_case_ta_hit` in the same transaction
+   as the summary refresh, including the source application's `tah_case_ids`.
+   When an application loses its last TAH case, its existing row is set to
+   `false`.
 10. Publishes new or changed TAH values to Kafka when live publishing is enabled.
 11. Sends one next-queue message for the completed `tsp_id`.
 12. Deletes the source message after processing succeeds.
